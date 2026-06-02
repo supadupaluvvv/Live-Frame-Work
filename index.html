@@ -1,0 +1,2724 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Livestream Adaptive Framework</title>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-database-compat.js"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #0a0a0a;
+    --panel: #141414;
+    --panel-2: #1c1c1c;
+    --border: #2a2a2a;
+    --accent: #2EFFC4;
+    --accent-dim: #1bbf94;
+    --text: #f5f5f5;
+    --muted: #888;
+    --good: #2EFFC4;
+    --warn: #FFC94A;
+    --bad: #FF5C7A;
+    --start-up: #ffffff;
+    --hero: #2EFFC4;
+    --traffic: #888888;
+    --killer: #555555;
+    --matching: #44bb88;
+  }
+  body {
+    font-family: 'Inter', -apple-system, system-ui, 'Segoe UI', Helvetica, Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    padding: 20px;
+    font-size: 14px;
+  }
+  header {
+    max-width: 1400px;
+    margin: 0 auto 24px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 16px;
+  }
+  h1 { font-size: 22px; letter-spacing: -0.5px; }
+  h1 .accent { color: var(--accent); }
+  .subtitle { color: var(--muted); font-size: 13px; margin-top: 4px; }
+
+  .toolbar {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .toolbar select, .toolbar input, .toolbar button {
+    background: var(--panel-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    padding: 8px 12px;
+    border-radius: 6px;
+    font-size: 13px;
+    font-family: inherit;
+  }
+  .toolbar button { cursor: pointer; transition: all 0.15s; }
+  .toolbar button:hover { border-color: var(--accent); }
+  .toolbar button.primary {
+    background: var(--accent);
+    color: #000;
+    border-color: var(--accent);
+    font-weight: 600;
+  }
+  .toolbar button.danger:hover { border-color: var(--bad); color: var(--bad); }
+
+  .sync-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    border-radius: 20px;
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .sync-status .pulse {
+    width: 8px; height: 8px; border-radius: 50%; background: var(--muted);
+  }
+  .sync-status.live { color: var(--good); border-color: var(--good); }
+  .sync-status.live .pulse {
+    background: var(--good);
+    animation: pulsate 1.6s ease-in-out infinite;
+  }
+  .sync-status.connecting { color: var(--warn); border-color: var(--warn); }
+  .sync-status.connecting .pulse { background: var(--warn); animation: pulsate 0.8s ease-in-out infinite; }
+  .sync-status.error { color: var(--bad); border-color: var(--bad); }
+  .sync-status.error .pulse { background: var(--bad); }
+  @keyframes pulsate {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.4; transform: scale(1.4); }
+  }
+
+  .container { max-width: 1400px; margin: 0 auto; }
+
+  .tabs {
+    display: flex;
+    gap: 2px;
+    margin-bottom: 20px;
+    background: var(--panel);
+    padding: 4px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    overflow-x: auto;
+  }
+  .tab {
+    padding: 10px 18px;
+    background: transparent;
+    border: none;
+    color: var(--muted);
+    cursor: pointer;
+    border-radius: 7px;
+    font-size: 13px;
+    font-weight: 500;
+    font-family: inherit;
+    white-space: nowrap;
+    transition: all 0.15s;
+  }
+  .tab:hover { color: var(--text); }
+  .tab.active {
+    background: var(--panel-2);
+    color: var(--accent);
+    box-shadow: 0 0 0 1px var(--border);
+  }
+  .tab-content { display: none; }
+  .tab-content.active { display: block; }
+
+  /* ===== Funnel grid ===== */
+  .funnel-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+  .funnel-card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 18px;
+    transition: border-color 0.2s;
+  }
+  .funnel-card.alert-good { border-color: var(--good); }
+  .funnel-card.alert-warn { border-color: var(--warn); }
+  .funnel-card.alert-bad { border-color: var(--bad); box-shadow: 0 0 0 1px var(--bad); }
+  .funnel-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+  .funnel-name {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .funnel-badge {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    padding: 4px 10px;
+    border-radius: 6px;
+    font-weight: 700;
+    font-size: 12px;
+    letter-spacing: 1px;
+  }
+  .funnel-title { font-size: 15px; font-weight: 600; }
+  .funnel-desc { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .funnel-metrics {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .metric-input {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .metric-input label {
+    font-size: 10px;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+  .metric-input input {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 6px 10px;
+    border-radius: 6px;
+    width: 90px;
+    text-align: right;
+    font-size: 13px;
+    font-family: inherit;
+  }
+  .metric-input input:focus { outline: none; border-color: var(--accent); }
+
+  .status-pill {
+    padding: 5px 10px;
+    border-radius: 20px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+  }
+  .status-pill.good { color: var(--good); border-color: var(--good); }
+  .status-pill.warn { color: var(--warn); border-color: var(--warn); }
+  .status-pill.bad { color: var(--bad); border-color: var(--bad); }
+  .status-pill.idle { color: var(--muted); }
+
+  .actions-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+    gap: 8px;
+    margin-top: 4px;
+  }
+  .action-card {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 12px;
+    transition: all 0.15s;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    position: relative;
+  }
+  .action-card:hover { border-color: var(--accent-dim); }
+  .action-card .head-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 8px;
+    cursor: pointer;
+  }
+  .action-card .head-row .toggle-mark {
+    width: 14px;
+    height: 14px;
+    border-radius: 3px;
+    border: 1.5px solid var(--border);
+    flex-shrink: 0;
+    margin-top: 1px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 10px;
+    color: #000;
+    font-weight: 900;
+  }
+  .action-card.adjusted .toggle-mark,
+  .action-card.selected .toggle-mark {
+    background: var(--accent);
+    border-color: var(--accent);
+  }
+  .action-card.adjusted .toggle-mark::after,
+  .action-card.selected .toggle-mark::after { content: "✓"; }
+  .action-card .name {
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.3;
+    flex: 1;
+  }
+  .action-card .group {
+    font-size: 9px;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+  .action-card .brief-input {
+    width: 100%;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 6px 8px;
+    border-radius: 5px;
+    font-size: 11px;
+    font-family: inherit;
+    resize: vertical;
+    min-height: 34px;
+    line-height: 1.4;
+  }
+  .action-card .brief-input:focus {
+    outline: none;
+    border-color: var(--accent);
+  }
+  .action-card .brief-input::placeholder { color: #555; font-style: italic; }
+  .action-card .brief-label {
+    font-size: 9px;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    margin-top: 2px;
+  }
+  .action-card .rating {
+    display: flex;
+    gap: 2px;
+    margin-top: 2px;
+  }
+  .star {
+    font-size: 12px;
+    color: var(--border);
+    cursor: pointer;
+    user-select: none;
+  }
+  .star.active { color: var(--accent); }
+  .action-card.adjusted {
+    background: rgba(46, 255, 196, 0.08);
+    border-color: var(--accent);
+  }
+  .action-card.needs-fix {
+    background: rgba(255, 92, 122, 0.08);
+    border-color: var(--bad);
+    animation: pulse 2s infinite;
+  }
+  @keyframes pulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(255, 92, 122, 0.3); }
+    50% { box-shadow: 0 0 0 4px rgba(255, 92, 122, 0); }
+  }
+
+  /* ===== Product Cycle ===== */
+  .product-section {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 18px;
+    margin-top: 16px;
+  }
+  .section-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 14px;
+  }
+  .section-head h2 { font-size: 16px; }
+  .section-head .hint { font-size: 12px; color: var(--muted); }
+  .product-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 10px;
+  }
+  .product-card {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px;
+    position: relative;
+  }
+  .product-card .ptype {
+    display: inline-block;
+    padding: 3px 8px;
+    border-radius: 4px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    margin-bottom: 8px;
+  }
+  .product-card[data-type="start-up"] .ptype { background: var(--start-up); color: #000; }
+  .product-card[data-type="hero"] .ptype { background: var(--hero); color: #000; }
+  .product-card[data-type="traffic"] .ptype { background: var(--traffic); color: #000; }
+  .product-card[data-type="killer"] .ptype { background: var(--killer); color: #fff; }
+  .product-card[data-type="matching"] .ptype { background: var(--matching); color: #000; }
+  .product-card .pdesc { font-size: 11px; color: var(--muted); line-height: 1.5; margin-bottom: 8px; }
+  .product-card .impact {
+    display: flex;
+    gap: 4px;
+    flex-wrap: wrap;
+    margin-bottom: 8px;
+  }
+  .impact-tag {
+    font-size: 9px;
+    padding: 2px 6px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    color: var(--text);
+    font-weight: 600;
+  }
+  .impact-tag.primary { border-color: var(--accent); color: var(--accent); }
+  .product-card .dropzone {
+    border: 1.5px dashed var(--border);
+    border-radius: 8px;
+    padding: 14px 10px;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.15s;
+    background: var(--bg);
+    margin-top: 4px;
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .product-card .dropzone:hover, .product-card .dropzone.drag-over {
+    border-color: var(--accent);
+    background: rgba(46,255,196,0.05);
+    color: var(--accent);
+  }
+  .product-card .thumbs {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(56px, 1fr));
+    gap: 6px;
+    margin-top: 8px;
+  }
+  .product-card .thumb {
+    position: relative;
+    aspect-ratio: 1;
+    border-radius: 6px;
+    overflow: hidden;
+    background: var(--bg);
+    border: 1px solid var(--border);
+  }
+  .product-card .thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  .product-card .thumb .rm {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    background: rgba(0,0,0,0.7);
+    color: #fff;
+    border: none;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    cursor: pointer;
+    font-size: 11px;
+    line-height: 1;
+    padding: 0;
+    display: none;
+  }
+  .product-card .thumb:hover .rm { display: block; }
+  .product-card textarea, .product-card input {
+    width: 100%;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 6px 8px;
+    border-radius: 5px;
+    font-size: 11px;
+    font-family: inherit;
+    resize: vertical;
+  }
+  .product-card textarea { min-height: 38px; }
+  .product-card .label { font-size: 9px; color: var(--muted); margin: 6px 0 3px; text-transform: uppercase; letter-spacing: 0.5px; }
+
+  /* ===== Timeline ===== */
+  .timeline {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 18px;
+    margin-top: 16px;
+    overflow-x: auto;
+  }
+  .timeline-row {
+    display: grid;
+    grid-template-columns: 110px repeat(6, minmax(110px, 1fr));
+    gap: 6px;
+    align-items: stretch;
+    margin-bottom: 8px;
+  }
+  .timeline-row.head { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; }
+  .timeline-row.head > div { padding: 8px 4px; text-align: center; }
+  .timeline-slot {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px;
+    min-height: 90px;
+  }
+  .timeline-slot .label { font-size: 10px; color: var(--muted); margin-bottom: 4px; }
+  .timeline-slot select {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 4px 6px;
+    border-radius: 4px;
+    font-size: 11px;
+    font-family: inherit;
+    width: 100%;
+    margin-bottom: 4px;
+  }
+  .timeline-slot .obj {
+    font-size: 10px;
+    background: var(--bg);
+    padding: 3px 6px;
+    border-radius: 3px;
+    border: 1px solid var(--border);
+  }
+  .row-label {
+    padding: 8px;
+    font-size: 12px;
+    color: var(--text);
+    font-weight: 600;
+    align-self: center;
+  }
+
+  /* ===== MC Live Sequence ===== */
+  .mc-toolbar {
+    display: flex;
+    gap: 8px;
+    justify-content: flex-end;
+    margin-bottom: 12px;
+    flex-wrap: wrap;
+  }
+  .mc-toolbar button {
+    background: var(--panel-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    padding: 8px 14px;
+    border-radius: 6px;
+    font-size: 12px;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .mc-toolbar button:hover { border-color: var(--accent); color: var(--accent); }
+  .mc-sequence {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+    gap: 14px;
+  }
+  .mc-slot {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .mc-slot.active {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px rgba(46,255,196,0.2);
+  }
+  .mc-slot-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .mc-slot-time {
+    font-size: 11px;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 1px;
+  }
+  .mc-slot-active-btn {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--muted);
+    padding: 4px 10px;
+    border-radius: 20px;
+    font-size: 10px;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .mc-slot.active .mc-slot-active-btn {
+    background: var(--accent);
+    color: #000;
+    border-color: var(--accent);
+    font-weight: 600;
+  }
+  .mc-role-badge {
+    display: inline-block;
+    padding: 4px 10px;
+    border-radius: 5px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    align-self: flex-start;
+  }
+  .mc-role-badge[data-type="start-up"] { background: var(--start-up); color: #000; }
+  .mc-role-badge[data-type="hero"] { background: var(--hero); color: #000; }
+  .mc-role-badge[data-type="traffic"] { background: var(--traffic); color: #000; }
+  .mc-role-badge[data-type="killer"] { background: var(--killer); color: #fff; }
+  .mc-role-badge[data-type="matching"] { background: var(--matching); color: #000; }
+  .mc-slot select {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 6px 8px;
+    border-radius: 5px;
+    font-size: 12px;
+    font-family: inherit;
+  }
+  .mc-images {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(80px, 1fr));
+    gap: 6px;
+    background: var(--bg);
+    padding: 8px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    min-height: 88px;
+  }
+  .mc-images .img-cell {
+    aspect-ratio: 1;
+    border-radius: 6px;
+    overflow: hidden;
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+  }
+  .mc-images .img-cell img {
+    width: 100%; height: 100%; object-fit: cover; display: block;
+    cursor: zoom-in;
+  }
+  .mc-images .empty-img {
+    grid-column: 1 / -1;
+    color: var(--muted);
+    font-size: 11px;
+    text-align: center;
+    padding: 22px 8px;
+    font-style: italic;
+  }
+  .mc-field-label {
+    font-size: 10px;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    margin-top: 4px;
+  }
+  .mc-objective, .mc-script, .mc-mood {
+    width: 100%;
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 10px 12px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-family: inherit;
+    line-height: 1.5;
+    resize: vertical;
+  }
+  .mc-script { min-height: 90px; }
+  .mc-mood { min-height: 50px; }
+  .mc-objective { min-height: 38px; }
+  .mc-objective:focus, .mc-script:focus, .mc-mood:focus, .mc-slot select:focus {
+    outline: none; border-color: var(--accent);
+  }
+
+  /* MC presentation mode (fullscreen-style for MC monitor) */
+  body.mc-present {
+    background: #000;
+  }
+  body.mc-present > header,
+  body.mc-present .tabs,
+  body.mc-present .help-banner,
+  body.mc-present .mc-toolbar,
+  body.mc-present .mc-sequence { display: none !important; }
+  body.mc-present .mc-wheel-wrap { display: grid !important; }
+
+  /* ===== Wheel view ===== */
+  .mc-wheel-wrap {
+    display: none;
+    grid-template-columns: minmax(420px, 0.9fr) 1.1fr;
+    gap: 22px;
+    align-items: stretch;
+    min-height: 78vh;
+    padding: 10px;
+  }
+  body.mc-present .mc-wheel-wrap {
+    min-height: 100vh;
+    padding: 16px;
+    grid-template-columns: minmax(500px, 0.85fr) 1.15fr;
+    gap: 32px;
+  }
+  @media (max-width: 1100px) {
+    .mc-wheel-wrap { grid-template-columns: 1fr; }
+  }
+  .mc-wheel-grid {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 1;
+    max-width: 70vh;
+    margin: 0 auto;
+    display: grid;
+    place-items: center;
+    align-self: center;
+  }
+  .mc-wheel-svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+    overflow: visible;
+  }
+  .wheel-seg {
+    cursor: pointer;
+    transition: opacity 0.2s, transform 0.2s;
+    transform-origin: center;
+  }
+  .wheel-seg:hover { opacity: 0.85; }
+  .wheel-seg.active {
+    filter: drop-shadow(0 0 12px rgba(46,255,196,0.6));
+  }
+  .wheel-seg.dim { opacity: 0.45; }
+  .wheel-arrow { fill: rgba(255,255,255,0.5); pointer-events: none; }
+  .wheel-label {
+    font-size: 12px;
+    font-weight: 700;
+    fill: #000;
+    text-anchor: middle;
+    pointer-events: none;
+    letter-spacing: 0.5px;
+  }
+  .wheel-label.light { fill: #fff; }
+  .wheel-time {
+    font-size: 10px;
+    fill: rgba(0,0,0,0.65);
+    text-anchor: middle;
+    pointer-events: none;
+    font-weight: 600;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+  }
+  .wheel-time.light { fill: rgba(255,255,255,0.7); }
+  .wheel-num {
+    font-size: 14px;
+    font-weight: 800;
+    fill: #000;
+    text-anchor: middle;
+    pointer-events: none;
+  }
+  .wheel-num.light { fill: #fff; }
+
+  .mc-wheel-center {
+    position: absolute;
+    inset: 30%;
+    background: #0a0a0a;
+    border: 1px solid var(--border);
+    border-radius: 50%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 14px;
+    overflow: hidden;
+    box-shadow: 0 0 0 6px #0a0a0a;
+  }
+  .mc-wheel-center.has-active { border-color: var(--accent); }
+  .mc-wheel-center .center-time {
+    font-size: 13px;
+    color: var(--accent);
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    font-weight: 700;
+  }
+  .mc-wheel-center .center-role {
+    margin-top: 10px;
+    display: inline-block;
+    padding: 6px 14px;
+    border-radius: 6px;
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 1px;
+  }
+  .mc-wheel-center .center-role[data-type="start-up"] { background: var(--start-up); color: #000; }
+  .mc-wheel-center .center-role[data-type="hero"] { background: var(--hero); color: #000; }
+  .mc-wheel-center .center-role[data-type="traffic"] { background: var(--traffic); color: #000; }
+  .mc-wheel-center .center-role[data-type="killer"] { background: var(--killer); color: #fff; }
+  .mc-wheel-center .center-role[data-type="matching"] { background: var(--matching); color: #000; }
+  .mc-wheel-center .center-num {
+    font-size: 36px;
+    font-weight: 800;
+    color: var(--text);
+    margin-top: 6px;
+    line-height: 1;
+  }
+  body.mc-present .mc-wheel-center .center-num { font-size: 56px; }
+  .mc-wheel-center .center-num-label {
+    font-size: 10px;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 1.5px;
+    margin-top: 4px;
+  }
+  .mc-wheel-center .center-empty {
+    font-size: 13px;
+    color: var(--muted);
+    line-height: 1.6;
+  }
+
+  /* ===== Side detail panel ===== */
+  .mc-wheel-side {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 22px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    overflow-y: auto;
+    max-height: 85vh;
+  }
+  .mc-wheel-side.has-active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  body.mc-present .mc-wheel-side {
+    padding: 28px;
+    max-height: 96vh;
+  }
+  .side-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .side-time {
+    font-size: 14px;
+    color: var(--accent);
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    font-weight: 700;
+  }
+  body.mc-present .side-time { font-size: 18px; }
+  .side-role-badge {
+    display: inline-block;
+    padding: 6px 14px;
+    border-radius: 6px;
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 1px;
+  }
+  .side-role-badge[data-type="start-up"] { background: var(--start-up); color: #000; }
+  .side-role-badge[data-type="hero"] { background: var(--hero); color: #000; }
+  .side-role-badge[data-type="traffic"] { background: var(--traffic); color: #000; }
+  .side-role-badge[data-type="killer"] { background: var(--killer); color: #fff; }
+  .side-role-badge[data-type="matching"] { background: var(--matching); color: #000; }
+
+  .side-section-label {
+    font-size: 10px;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 1.5px;
+    margin-bottom: 2px;
+  }
+  .side-objective {
+    font-size: 15px;
+    color: var(--text);
+    line-height: 1.5;
+    padding: 10px 14px;
+    background: var(--panel-2);
+    border-radius: 8px;
+    border-left: 3px solid var(--accent);
+  }
+  body.mc-present .side-objective { font-size: 17px; }
+
+  .side-images {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+    gap: 8px;
+  }
+  .side-images img {
+    width: 100%;
+    aspect-ratio: 1;
+    object-fit: cover;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    cursor: zoom-in;
+    background: var(--bg);
+  }
+  body.mc-present .side-images { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+  .side-images.empty {
+    grid-template-columns: 1fr;
+    padding: 20px;
+    text-align: center;
+    color: var(--muted);
+    font-size: 12px;
+    font-style: italic;
+    background: var(--panel-2);
+    border-radius: 8px;
+    border: 1px dashed var(--border);
+  }
+
+  .side-product-desc {
+    font-size: 12px;
+    color: var(--muted);
+    line-height: 1.5;
+  }
+
+  .side-script {
+    font-size: 18px;
+    color: var(--text);
+    line-height: 1.7;
+    background: var(--panel-2);
+    padding: 18px 20px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    white-space: pre-wrap;
+    word-wrap: break-word;
+  }
+  body.mc-present .side-script {
+    font-size: 24px;
+    line-height: 1.7;
+    padding: 24px 28px;
+  }
+  .side-script.empty {
+    color: var(--muted);
+    font-style: italic;
+    font-size: 13px;
+  }
+
+  .side-mood {
+    font-size: 14px;
+    color: var(--warn);
+    font-style: italic;
+    padding: 10px 14px;
+    background: rgba(255,201,74,0.08);
+    border-radius: 8px;
+    border-left: 3px solid var(--warn);
+    line-height: 1.5;
+  }
+  body.mc-present .side-mood { font-size: 16px; }
+
+  .side-nav {
+    display: flex;
+    gap: 8px;
+    margin-top: auto;
+    padding-top: 10px;
+  }
+  .side-nav button {
+    flex: 1;
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 12px 16px;
+    border-radius: 10px;
+    font-size: 13px;
+    cursor: pointer;
+    font-family: inherit;
+    font-weight: 500;
+  }
+  .side-nav button:hover { border-color: var(--accent); color: var(--accent); }
+  .side-nav .next {
+    background: var(--accent);
+    color: #000;
+    border-color: var(--accent);
+    font-weight: 700;
+    flex: 1.4;
+  }
+  body.mc-present .side-nav button { font-size: 15px; padding: 14px 20px; }
+
+  .side-empty {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    color: var(--muted);
+    text-align: center;
+    gap: 10px;
+    padding: 40px 20px;
+  }
+  .side-empty .big-icon {
+    font-size: 60px;
+    opacity: 0.3;
+  }
+
+  .mc-wheel-toggle {
+    margin-bottom: 8px;
+    text-align: center;
+    color: var(--muted);
+    font-size: 12px;
+  }
+  body.mc-present .mc-wheel-toggle { display: none; }
+
+  /* Image lightbox */
+  .lightbox {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.92);
+    z-index: 1000;
+    align-items: center;
+    justify-content: center;
+    cursor: zoom-out;
+  }
+  .lightbox.show { display: flex; }
+  .lightbox img {
+    max-width: 92vw;
+    max-height: 92vh;
+    object-fit: contain;
+    border-radius: 8px;
+  }
+
+  /* ===== Cross-stream ===== */
+  .stream-list {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 18px;
+    overflow-x: auto;
+  }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th { text-align: left; padding: 10px; border-bottom: 1px solid var(--border); color: var(--muted); font-weight: 500; font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; }
+  td { padding: 10px; border-bottom: 1px solid var(--border); }
+  td.good { color: var(--good); font-weight: 600; }
+  td.bad { color: var(--bad); font-weight: 600; }
+  td.warn { color: var(--warn); font-weight: 600; }
+  .empty-state {
+    text-align: center;
+    padding: 40px 20px;
+    color: var(--muted);
+  }
+
+  /* ===== Settings ===== */
+  .threshold-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 12px;
+  }
+  .threshold-card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px;
+  }
+  .threshold-card h3 { font-size: 13px; margin-bottom: 8px; color: var(--accent); }
+  .threshold-row {
+    display: grid;
+    grid-template-columns: 1fr 80px 80px;
+    gap: 8px;
+    align-items: center;
+    margin-bottom: 6px;
+  }
+  .threshold-row label { font-size: 11px; color: var(--muted); }
+  .threshold-row input {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 5px 8px;
+    border-radius: 5px;
+    font-size: 12px;
+    font-family: inherit;
+    text-align: right;
+  }
+
+  /* ===== Adjustment log ===== */
+  .log-section {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px;
+    margin-top: 16px;
+  }
+  .log-entry {
+    background: var(--panel-2);
+    padding: 10px 12px;
+    border-radius: 6px;
+    margin-bottom: 6px;
+    font-size: 12px;
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .log-entry .time { color: var(--muted); font-size: 11px; flex-shrink: 0; }
+  .log-empty { color: var(--muted); font-size: 12px; text-align: center; padding: 16px; }
+
+  .note-textarea {
+    width: 100%;
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 10px;
+    border-radius: 8px;
+    font-family: inherit;
+    font-size: 13px;
+    min-height: 80px;
+    resize: vertical;
+  }
+
+  details summary { cursor: pointer; padding: 8px 0; font-weight: 600; font-size: 13px; }
+  details summary:hover { color: var(--accent); }
+
+  .legend {
+    display: flex;
+    gap: 14px;
+    margin-bottom: 12px;
+    font-size: 11px;
+    color: var(--muted);
+    flex-wrap: wrap;
+  }
+  .legend span { display: flex; align-items: center; gap: 5px; }
+  .legend .dot { width: 8px; height: 8px; border-radius: 50%; }
+
+  .help-banner {
+    background: linear-gradient(135deg, rgba(46,255,196,0.08), rgba(46,255,196,0));
+    border: 1px solid var(--accent-dim);
+    border-radius: 10px;
+    padding: 12px 16px;
+    margin-bottom: 16px;
+    font-size: 13px;
+    color: var(--text);
+  }
+  .help-banner strong { color: var(--accent); }
+
+  @media (max-width: 700px) {
+    .timeline-row { grid-template-columns: 80px repeat(6, minmax(90px, 1fr)); }
+    h1 { font-size: 18px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1><span class="accent">◉</span> Livestream Adaptive Framework</h1>
+    <div class="subtitle">วางแผน · มอนิเตอร์ · ปรับ action · เปรียบเทียบไลฟ์</div>
+  </div>
+  <div class="toolbar">
+    <select id="streamSelector"></select>
+    <button id="newStreamBtn">+ ไลฟ์ใหม่</button>
+    <button id="renameStreamBtn">เปลี่ยนชื่อ</button>
+    <span class="sync-status" id="syncStatus"><span class="pulse"></span><span id="syncStatusLabel">Offline</span></span>
+    <button id="syncSetupBtn">⚙ Sync Setup</button>
+    <button id="syncToggleBtn">🟢 Live Sync</button>
+    <button id="shareBtn" class="primary">🔗 แชร์ลิงก์</button>
+    <button id="exportBtn">Export JSON</button>
+    <button class="danger" id="deleteStreamBtn">ลบ</button>
+  </div>
+</header>
+
+<div class="container">
+  <div class="tabs">
+    <button class="tab active" data-tab="planning">1. Pre-Live Planning</button>
+    <button class="tab" data-tab="sequence">2. Live Sequence (MC View)</button>
+    <button class="tab" data-tab="monitor">3. Live Monitor (Real-time)</button>
+    <button class="tab" data-tab="review">4. Post-Live Review</button>
+    <button class="tab" data-tab="benchmark">5. Cross-stream Benchmark</button>
+    <button class="tab" data-tab="settings">⚙ Thresholds & Settings</button>
+  </div>
+
+  <!-- ============================ TAB 1: PLANNING ============================ -->
+  <div class="tab-content active" id="tab-planning">
+    <div class="help-banner">
+      <strong>ก่อนไลฟ์:</strong> กำหนดเป้า (target) ของแต่ละ funnel + วาง product timeline + เลือก action หลักที่จะใช้ขับเคลื่อนแต่ละ funnel
+    </div>
+
+    <div class="legend">
+      <span><span class="dot" style="background:var(--accent)"></span>Primary funnel</span>
+      <span><span class="dot" style="background:var(--border)"></span>Secondary funnel</span>
+      <span>คลิก action เพื่อเลือกเป็น action หลักของไลฟ์นี้</span>
+    </div>
+
+    <div class="funnel-grid" id="planFunnelGrid"></div>
+
+    <div class="product-section">
+      <div class="section-head">
+        <h2>Product Mix — เลือก SKU แต่ละบทบาท</h2>
+        <span class="hint">SKU ที่ใส่จะถูก map ไปยัง funnel ที่กระทบโดยอัตโนมัติ</span>
+      </div>
+      <div class="product-grid" id="productGrid"></div>
+    </div>
+
+  </div>
+
+  <!-- ============================ TAB 2: LIVE SEQUENCE (MC View) ============================ -->
+  <div class="tab-content" id="tab-sequence">
+    <div class="help-banner">
+      <strong>หน้านี้สำหรับ MC monitor:</strong> เปิดบนจอแยกให้ MC ดูระหว่างไลฟ์ — แต่ละช่วงเห็น role / รูปสินค้า / objective / script ที่ต้องพูด / mood &amp; tone ปุ่ม "เริ่มช่วงนี้" highlight slot ที่กำลังไลฟ์อยู่
+    </div>
+
+    <div class="mc-toolbar">
+      <button id="mcViewToggle">◯ สลับเป็น Wheel View</button>
+      <button id="mcPresentBtn">⛶ Present Mode (เต็มจอ + Wheel)</button>
+      <button id="mcAddSlotBtn">+ เพิ่มช่วง</button>
+      <button id="mcResetActiveBtn">รีเซ็ตช่วงที่ active</button>
+    </div>
+
+    <div class="mc-sequence" id="mcSequenceGrid"></div>
+
+    <div class="mc-wheel-wrap" id="mcWheelWrap">
+      <div class="mc-wheel-grid">
+        <svg class="mc-wheel-svg" id="mcWheelSvg" viewBox="0 0 800 800" preserveAspectRatio="xMidYMid meet"></svg>
+        <div class="mc-wheel-center" id="mcWheelCenter"></div>
+      </div>
+      <div class="mc-wheel-side" id="mcWheelSide"></div>
+    </div>
+  </div>
+
+  <!-- ============================ TAB 3: MONITOR ============================ -->
+  <div class="tab-content" id="tab-monitor">
+    <div class="help-banner">
+      <strong>ระหว่างไลฟ์:</strong> ใส่ค่าจริงของแต่ละ funnel — ระบบจะเทียบกับ target แล้วแจ้งเตือนว่า funnel ไหนต่ำกว่าเกณฑ์ + แนะนำ action ที่ควรปรับ
+    </div>
+
+    <div class="legend">
+      <span><span class="dot" style="background:var(--good)"></span>≥ Target</span>
+      <span><span class="dot" style="background:var(--warn)"></span>Warn (ต่ำกว่า target แต่เกิน floor)</span>
+      <span><span class="dot" style="background:var(--bad)"></span>ต่ำกว่า floor — ปรับด่วน</span>
+    </div>
+
+    <div class="funnel-grid" id="liveFunnelGrid"></div>
+
+    <div class="log-section">
+      <div class="section-head">
+        <h2>Adjustment Log</h2>
+        <button id="addLogBtn" class="primary" style="background:var(--accent);color:#000;border:none;padding:6px 12px;border-radius:6px;cursor:pointer;font-weight:600;font-size:12px;">+ บันทึกการปรับ</button>
+      </div>
+      <div id="logList"></div>
+    </div>
+  </div>
+
+  <!-- ============================ TAB 3: REVIEW ============================ -->
+  <div class="tab-content" id="tab-review">
+    <div class="help-banner">
+      <strong>หลังจบไลฟ์:</strong> ใส่ค่าจบไลฟ์ + ให้คะแนน action ว่า work / ไม่ work — จะแสดงใน benchmark tab
+    </div>
+
+    <div class="funnel-grid" id="reviewFunnelGrid"></div>
+
+    <div class="product-section">
+      <div class="section-head">
+        <h2>Post-Live Notes</h2>
+        <span class="hint">บันทึก learning, what worked, what didn't</span>
+      </div>
+      <textarea class="note-textarea" id="postLiveNotes" placeholder="ตัวอย่าง: Hero product (เสื้อยืดลาย MATTER) ทำ C_O ทะลุเป้า 35% — Killer product ใช้ช่วงนาที 75 ดึง flat ได้ดี, Background ต้องปรับเรื่องแสงไฟใน live ครั้งหน้า..."></textarea>
+    </div>
+  </div>
+
+  <!-- ============================ TAB 4: BENCHMARK ============================ -->
+  <div class="tab-content" id="tab-benchmark">
+    <div class="help-banner">
+      <strong>เปรียบเทียบไลฟ์:</strong> ดู funnel performance ของทุกไลฟ์เพื่อหา pattern + action ที่ผลลัพธ์ดีที่สุด
+    </div>
+    <div class="stream-list" id="benchmarkTable"></div>
+  </div>
+
+  <!-- ============================ TAB 5: SETTINGS ============================ -->
+  <div class="tab-content" id="tab-settings">
+    <div class="help-banner">
+      <strong>กรอก threshold ของแต่ละ funnel:</strong> Target คือเป้าที่ต้องการ, Floor คือค่าต่ำสุดที่ยังพอรับได้ — ต่ำกว่า floor = แจ้งเตือนปรับด่วน
+    </div>
+    <div class="threshold-grid" id="thresholdGrid"></div>
+
+    <div style="margin-top:24px;background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:16px;">
+      <h3 style="font-size:14px;margin-bottom:8px;">🛠 Recovery Tools</h3>
+      <p style="font-size:12px;color:var(--muted);margin-bottom:12px;line-height:1.5;">ถ้า UI พังหรือข้อมูลแปลกๆ — กดเครื่องมือเหล่านี้</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button id="repairBtn" style="background:var(--panel-2);border:1px solid var(--border);color:var(--text);padding:8px 14px;border-radius:6px;cursor:pointer;font-family:inherit;font-size:12px;">🔧 ซ่อมข้อมูลปัจจุบัน (normalize)</button>
+        <button id="resetCurrentBtn" style="background:var(--panel-2);border:1px solid var(--bad);color:var(--bad);padding:8px 14px;border-radius:6px;cursor:pointer;font-family:inherit;font-size:12px;">⚠ รีเซ็ตไลฟ์นี้</button>
+        <button id="resetAllBtn" style="background:var(--panel-2);border:1px solid var(--bad);color:var(--bad);padding:8px 14px;border-radius:6px;cursor:pointer;font-family:inherit;font-size:12px;">⚠⚠ ล้างทุกไลฟ์ (เริ่มใหม่หมด)</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="lightbox" id="lightbox"><img id="lightboxImg" alt=""></div>
+
+<div class="lightbox" id="syncSetupModal" style="cursor:default;align-items:flex-start;padding-top:5vh;">
+  <div style="background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:24px;max-width:640px;width:92vw;max-height:90vh;overflow-y:auto;">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
+      <h2 style="font-size:18px;">⚙ Live Sync Setup (Firebase)</h2>
+      <button id="closeSyncSetupBtn" style="background:transparent;border:none;color:var(--muted);font-size:22px;cursor:pointer;">×</button>
+    </div>
+
+    <div style="background:var(--panel-2);padding:12px;border-radius:8px;margin-bottom:14px;font-size:13px;line-height:1.6;">
+      เปิดใช้ <strong style="color:var(--accent);">real-time sync</strong> โดยใช้ Firebase Realtime Database — ทุกการแก้ไขจาก laptop ใดๆ จะ sync กันสดๆ ทุกคนเห็นพร้อมกัน <span style="color:var(--muted)">(ตั้งค่าครั้งเดียว ใช้กับทุกไลฟ์ในอนาคต)</span>
+    </div>
+
+    <details open style="background:var(--panel-2);padding:12px 14px;border-radius:8px;margin-bottom:14px;">
+      <summary style="font-size:13px;font-weight:600;color:var(--accent);cursor:pointer;">📖 วิธีสร้าง Firebase Database (3 นาที)</summary>
+      <div style="margin-top:10px;font-size:12px;line-height:1.8;color:var(--text);">
+        <strong>1.</strong> เปิด <a href="https://console.firebase.google.com" target="_blank" style="color:var(--accent);">console.firebase.google.com</a> → ล็อกอินด้วย Google<br>
+        <strong>2.</strong> คลิก <em>"Add project"</em> → ตั้งชื่อ (อะไรก็ได้ เช่น <code>my-live-sync</code>) → ปิด Google Analytics → กด Create<br>
+        <strong>3.</strong> ในเมนูซ้าย: <em>Build → Realtime Database</em> → ปุ่ม <em>"Create Database"</em><br>
+        <strong>4.</strong> เลือก location (ใกล้ๆ เช่น Singapore) → เลือก <em>"Start in test mode"</em> → Enable<br>
+        <strong>5.</strong> ที่หน้า Database จะมี URL ขึ้นต้นว่า <code>https://...firebasedatabase.app/</code> — คัดลอกมาวางในช่องด้านล่าง<br><br>
+        <span style="color:var(--warn)">⚠ Test mode เปิด public access 30 วัน หลังจากนั้นต้องไปแก้ rules</span>
+      </div>
+    </details>
+
+    <label style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:0.5px;display:block;margin-bottom:6px;">Firebase Database URL</label>
+    <input type="text" id="fbUrlInput" placeholder="https://your-project-default-rtdb.asia-southeast1.firebasedatabase.app" style="width:100%;background:var(--bg);border:1px solid var(--border);color:var(--text);padding:10px;border-radius:6px;font-family:monospace;font-size:12px;margin-bottom:10px;">
+
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+      <button id="fbSaveBtn" style="background:var(--accent);color:#000;border:none;padding:8px 14px;border-radius:6px;cursor:pointer;font-weight:600;font-family:inherit;font-size:13px;">💾 บันทึก + ทดสอบ</button>
+      <button id="fbClearBtn" style="background:var(--panel-2);color:var(--text);border:1px solid var(--border);padding:8px 14px;border-radius:6px;cursor:pointer;font-family:inherit;font-size:13px;">ลบการตั้งค่า</button>
+      <span id="fbTestResult" style="font-size:12px;color:var(--muted);"></span>
+    </div>
+  </div>
+</div>
+
+<div class="lightbox" id="shareModal" style="cursor:default;align-items:flex-start;padding-top:5vh;">
+  <div style="background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:24px;max-width:600px;width:92vw;max-height:90vh;overflow-y:auto;">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
+      <h2 style="font-size:18px;">🔗 แชร์ลิงก์ไลฟ์นี้</h2>
+      <button id="closeShareBtn" style="background:transparent;border:none;color:var(--muted);font-size:22px;cursor:pointer;">×</button>
+    </div>
+
+    <div style="background:var(--panel-2);padding:12px;border-radius:8px;margin-bottom:14px;font-size:13px;line-height:1.6;">
+      <strong style="color:var(--accent);">วิธีใช้:</strong> ผมจะสร้างลิงก์ที่ฝังข้อมูลไลฟ์ของคุณไว้ — คนที่เปิดลิงก์จะเห็นแผนแบบ read-only<br>
+      <span style="color:var(--muted);font-size:12px;">หมายเหตุ: ลิงก์ทำงานได้ก็ต่อเมื่อไฟล์ HTML ถูกโฮสต์อยู่บนเว็บแล้ว — ดูวิธีโฮสต์ฟรีด้านล่าง</span>
+    </div>
+
+    <div style="margin-bottom:12px;">
+      <label style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:0.5px;display:block;margin-bottom:6px;">ตัวเลือกลิงก์</label>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <button class="share-opt" data-opt="light" style="background:var(--accent);color:#000;border:none;padding:8px 14px;border-radius:6px;font-weight:600;cursor:pointer;font-family:inherit;font-size:12px;">แชร์ไม่มีรูป (ลิงก์สั้น)</button>
+        <button class="share-opt" data-opt="full" style="background:var(--panel-2);color:var(--text);border:1px solid var(--border);padding:8px 14px;border-radius:6px;cursor:pointer;font-family:inherit;font-size:12px;">แชร์เต็ม (รวมรูป — ลิงก์ยาว)</button>
+      </div>
+    </div>
+
+    <div style="margin-bottom:14px;">
+      <label style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:0.5px;display:block;margin-bottom:6px;">ลิงก์ที่จะแชร์</label>
+      <textarea id="shareUrl" readonly style="width:100%;background:var(--bg);border:1px solid var(--border);color:var(--text);padding:10px;border-radius:6px;font-family:monospace;font-size:11px;min-height:80px;resize:vertical;word-break:break-all;"></textarea>
+      <div style="display:flex;gap:6px;margin-top:6px;align-items:center;">
+        <button id="copyShareBtn" style="background:var(--accent);color:#000;border:none;padding:6px 14px;border-radius:6px;cursor:pointer;font-weight:600;font-family:inherit;font-size:12px;">📋 คัดลอก</button>
+        <span id="shareSizeInfo" style="font-size:11px;color:var(--muted);"></span>
+      </div>
+    </div>
+
+    <details style="background:var(--panel-2);padding:12px 14px;border-radius:8px;">
+      <summary style="font-size:13px;font-weight:600;color:var(--accent);cursor:pointer;">🚀 วิธีโฮสต์ฟรี (3 วิธี)</summary>
+      <div style="margin-top:10px;font-size:12px;line-height:1.7;color:var(--text);">
+        <strong>1. Netlify Drop (ง่ายสุด — ไม่ต้องสมัคร 30 วินาที):</strong><br>
+        เปิด <a href="https://app.netlify.com/drop" target="_blank" style="color:var(--accent);">app.netlify.com/drop</a> → ลากไฟล์ HTML ใส่ → ได้ URL ทันที<br><br>
+
+        <strong>2. GitHub Pages (ฟรี + permanent):</strong><br>
+        สร้าง repo บน GitHub → อัปโหลด HTML เป็น <code>index.html</code> → Settings → Pages → Enable<br><br>
+
+        <strong>3. Vercel / Cloudflare Pages:</strong><br>
+        Drag &amp; drop คล้าย Netlify — รองรับ custom domain<br><br>
+
+        <strong>หลังโฮสต์แล้ว:</strong> เปลี่ยน <code>file://...</code> ในลิงก์ด้านบนเป็น URL ที่ได้จากบริการเหล่านั้น แล้วส่งให้ทีม
+      </div>
+    </details>
+  </div>
+</div>
+
+<script>
+// ============================ DATA MODEL ============================
+const FUNNELS = [
+  {
+    id: 'ERR',
+    title: 'Enter Room Rate',
+    desc: 'อัตราคนเข้าห้องไลฟ์ — driven by promote + room setup',
+    unit: '%',
+    groups: [
+      { name: 'Promote', actions: ['Short Video Teaser (related to LIVE)'] },
+      { name: 'Live Room Set Up', actions: ['Live Room Scenario Setting', 'Neat & Organized Background', 'Live Room Lighting', 'Live Image Quality', 'Signage / Sticker'] }
+    ]
+  },
+  {
+    id: 'CTR',
+    title: 'Click-through Rate',
+    desc: 'อัตราคลิกสินค้า — driven by host delivery + product reveal',
+    unit: '%',
+    groups: [
+      { name: 'Host Presentation & Delivery', actions: ['Host Verbal Tactics', 'Body Language Guidance', 'Moderator Cooperation', 'Live Sticker Guidance'] },
+      { name: 'Reveal Content & Assortment', actions: ['Header image, title, selling points', 'Product Selection'] }
+    ]
+  },
+  {
+    id: 'C_O',
+    title: 'Click to Order',
+    desc: 'อัตราคลิกแล้วสั่งซื้อ — driven by selling tactics + promotion',
+    unit: '%',
+    groups: [
+      { name: 'Product Introduction', actions: ['User\'s Pain-point Scenarized', 'User-oriented Selling Points', 'Elevated Value Shaping', 'Psychological Selling'] },
+      { name: 'Tactics', actions: ['Campaign Planning', 'Discounts / Promotions'] }
+    ]
+  },
+  {
+    id: 'AOV',
+    title: 'Average Order Value',
+    desc: 'มูลค่าออเดอร์เฉลี่ย — driven by CTA + product grouping',
+    unit: 'THB',
+    groups: [
+      { name: 'Call to Action', actions: ['Customized Verbal Tactics', 'Ad Placement & Promotion', 'Elevated Value Shaping (AOV)', 'Short Video Teaser as AOV'] },
+      { name: 'Host Presentation', actions: ['Host Persona Design'] },
+      { name: 'Relevant Assortment', actions: ['Product Grouping'] }
+    ]
+  }
+];
+
+const PRODUCT_TYPES = [
+  {
+    id: 'start-up', label: 'A1 START-UP',
+    desc: 'เปิดไลฟ์ดึง traffic + เพิ่ม conversion frequency. Low pricing / trending / new arrivals',
+    primary: ['ERR'], secondary: ['CTR']
+  },
+  {
+    id: 'traffic', label: 'A2 TRAFFIC',
+    desc: 'ดึง traffic ช่วง view drop — rare / exclusive items',
+    primary: ['ERR'], secondary: ['CTR']
+  },
+  {
+    id: 'hero', label: 'B HERO',
+    desc: 'ขับ core revenue — Hero SKU + Top 15 high-performing SKUs',
+    primary: ['C_O'], secondary: ['AOV']
+  },
+  {
+    id: 'killer', label: 'K KILLER',
+    desc: 'ดันยอดช่วง flat + boost organic traffic ก่อนดึงเข้า basket',
+    primary: ['C_O'], secondary: ['CTR']
+  },
+  {
+    id: 'matching', label: 'C MATCHING',
+    desc: 'Bundle main + matching เพื่อเพิ่ม basket size',
+    primary: ['AOV'], secondary: ['C_O']
+  }
+];
+
+const DEFAULT_TIMELINE_LABELS = ['0–15 นาที', '15–30 นาที', '30–60 นาที', '60–90 นาที', '90–120 นาที', 'Closing'];
+const DEFAULT_TIMELINE = ['start-up', 'hero', 'killer', 'matching', 'traffic', 'hero'];
+
+// Resize image to base64 (~600px max, jpeg 0.78)
+function fileToCompressedDataURL(file, maxDim = 600, quality = 0.78) {
+  return new Promise((resolve, reject) => {
+    if (!file.type.startsWith('image/')) return reject(new Error('not image'));
+    const reader = new FileReader();
+    reader.onerror = reject;
+    reader.onload = (e) => {
+      const img = new Image();
+      img.onerror = reject;
+      img.onload = () => {
+        let { width, height } = img;
+        if (width > height && width > maxDim) { height = height * maxDim / width; width = maxDim; }
+        else if (height > maxDim) { width = width * maxDim / height; height = maxDim; }
+        const canvas = document.createElement('canvas');
+        canvas.width = width; canvas.height = height;
+        canvas.getContext('2d').drawImage(img, 0, 0, width, height);
+        resolve(canvas.toDataURL('image/jpeg', quality));
+      };
+      img.src = e.target.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+// ============================ STATE ============================
+const STORAGE_KEY = 'livestreamFramework_v1';
+let state = loadState();
+let currentStreamId = state.activeStream || createStream();
+saveState();
+
+function normalizeStream(s) {
+  if (!s || typeof s !== 'object') return null;
+  s.id = s.id || 'stream_' + Date.now();
+  s.name = s.name || 'Untitled';
+  s.createdAt = s.createdAt || Date.now();
+  // targets
+  s.targets = s.targets || {};
+  ['ERR','CTR','C_O','AOV'].forEach(k => {
+    if (!s.targets[k] || typeof s.targets[k] !== 'object') s.targets[k] = { target: 0, floor: 0 };
+    if (typeof s.targets[k].target !== 'number') s.targets[k].target = 0;
+    if (typeof s.targets[k].floor !== 'number') s.targets[k].floor = 0;
+  });
+  // metrics
+  s.plan = s.plan || {}; s.live = s.live || {}; s.final = s.final || {};
+  ['ERR','CTR','C_O','AOV'].forEach(k => {
+    if (typeof s.plan[k] !== 'number') s.plan[k] = 0;
+    if (typeof s.live[k] !== 'number') s.live[k] = 0;
+    if (typeof s.final[k] !== 'number') s.final[k] = 0;
+  });
+  s.selectedActions = s.selectedActions || {};
+  s.products = s.products || {};
+  Object.keys(s.products).forEach(k => {
+    const p = s.products[k] || {};
+    s.products[k] = {
+      skus: p.skus || '',
+      notes: p.notes || '',
+      images: Array.isArray(p.images) ? p.images : []
+    };
+  });
+  if (!Array.isArray(s.timeline)) s.timeline = [];
+  s.timeline = s.timeline.map((t,i) => ({
+    product: (t && t.product) || 'start-up',
+    objective: (t && t.objective) || '',
+    label: (t && t.label) || ((typeof DEFAULT_TIMELINE_LABELS !== 'undefined' && DEFAULT_TIMELINE_LABELS[i]) || ('ช่วง ' + (i+1))),
+    script: (t && t.script) || '',
+    mood: (t && t.mood) || ''
+  }));
+  if (!Array.isArray(s.logs)) s.logs = [];
+  s.notes = s.notes || '';
+  if (typeof s.activeSlot !== 'number') s.activeSlot = -1;
+  return s;
+}
+
+function loadState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return { streams: {}, activeStream: null };
+    const parsed = JSON.parse(raw);
+    parsed.streams = parsed.streams || {};
+    Object.keys(parsed.streams).forEach(id => {
+      parsed.streams[id] = normalizeStream(parsed.streams[id]);
+      if (!parsed.streams[id]) delete parsed.streams[id];
+    });
+    return parsed;
+  } catch(e) {
+    console.error('loadState parse error', e);
+    return { streams: {}, activeStream: null };
+  }
+}
+function saveState() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch(e) {
+    console.error('saveState error', e);
+  }
+}
+
+function createStream(name) {
+  const id = 'stream_' + Date.now();
+  const today = new Date().toISOString().slice(0, 10);
+  state.streams[id] = {
+    id, name: name || ('Live ' + today),
+    createdAt: Date.now(),
+    targets: { ERR: { target: 25, floor: 15 }, CTR: { target: 10, floor: 6 }, C_O: { target: 8, floor: 4 }, AOV: { target: 800, floor: 500 } },
+    plan: { ERR: 0, CTR: 0, C_O: 0, AOV: 0 },
+    live: { ERR: 0, CTR: 0, C_O: 0, AOV: 0 },
+    final: { ERR: 0, CTR: 0, C_O: 0, AOV: 0 },
+    selectedActions: {}, // { actionKey: { plan: bool, adjusted: bool, rating: 0-5, brief: '' } }
+    products: {},        // { type: { skus: '', notes: '', images: [base64,...] } }
+    timeline: DEFAULT_TIMELINE.map((t, i) => ({
+      product: t,
+      objective: '',
+      label: DEFAULT_TIMELINE_LABELS[i],
+      script: '',
+      mood: ''
+    })),
+    activeSlot: -1,
+    logs: [],
+    notes: ''
+  };
+  state.activeStream = id;
+  return id;
+}
+
+function getStream() { return state.streams[currentStreamId]; }
+
+// ============================ RENDERING ============================
+function statusOf(funnelId, value, stream) {
+  const t = stream.targets[funnelId];
+  if (!value || value <= 0) return 'idle';
+  if (value >= t.target) return 'good';
+  if (value >= t.floor) return 'warn';
+  return 'bad';
+}
+
+function statusLabel(s) {
+  return { idle: 'ยังไม่มีข้อมูล', good: '✓ ถึง target', warn: '⚠ ต่ำกว่า target', bad: '✕ ต่ำกว่า floor' }[s];
+}
+
+function renderFunnelGrid(containerId, mode) {
+  const stream = getStream();
+  const container = document.getElementById(containerId);
+  container.innerHTML = '';
+  FUNNELS.forEach(funnel => {
+    const value = stream[mode === 'planning' ? 'plan' : (mode === 'monitor' ? 'live' : 'final')][funnel.id];
+    const status = mode === 'planning' ? 'idle' : statusOf(funnel.id, value, stream);
+    const card = document.createElement('div');
+    card.className = `funnel-card alert-${status}`;
+    let actionsHTML = '';
+    funnel.groups.forEach(group => {
+      group.actions.forEach(action => {
+        const key = funnel.id + '::' + action;
+        const sa = stream.selectedActions[key] || {};
+        const isSelected = sa.plan;
+        const isAdjusted = sa.adjusted;
+        const rating = sa.rating || 0;
+
+        const brief = sa.brief || '';
+
+        let classes = 'action-card';
+        if (mode === 'monitor' && isSelected && status === 'bad') classes += ' needs-fix';
+        if (mode === 'monitor' && isAdjusted) classes += ' adjusted';
+        if (mode === 'planning' && isSelected) classes += ' selected';
+        if (mode === 'review' && isSelected) classes += ' selected';
+
+        let starHTML = '';
+        if (mode === 'review') {
+          for (let i = 1; i <= 5; i++) {
+            starHTML += `<span class="star ${i <= rating ? 'active' : ''}" data-rate="${i}" data-key="${key}">★</span>`;
+          }
+        }
+
+        const placeholder = mode === 'planning'
+          ? 'บรีฟทีม: ทำอะไร / พูดอะไร / โชว์อะไร...'
+          : (mode === 'monitor' ? 'ปรับเป็น: ...' : 'จริงๆ ทำอะไรไป + ผลเป็นไง');
+
+        actionsHTML += `<div class="${classes}" data-action-key="${key}" data-mode="${mode}">
+          <div class="head-row" data-toggle="1">
+            <div class="name">
+              <div class="group" style="margin-bottom:3px;">${group.name}</div>
+              ${action}
+            </div>
+            <div class="toggle-mark"></div>
+          </div>
+          <div class="brief-label">บรีฟทีม</div>
+          <textarea class="brief-input" data-brief-key="${key}" placeholder="${placeholder}">${brief.replace(/</g, '&lt;')}</textarea>
+          ${mode === 'review' ? `<div class="rating">${starHTML}</div>` : ''}
+        </div>`;
+      });
+    });
+
+    let metricHTML = '';
+    if (mode === 'planning') {
+      metricHTML = `<div class="metric-input"><label>Target (${funnel.unit})</label><input type="number" data-target="${funnel.id}" value="${stream.targets[funnel.id].target}"></div>
+        <div class="metric-input"><label>Floor (${funnel.unit})</label><input type="number" data-floor="${funnel.id}" value="${stream.targets[funnel.id].floor}"></div>`;
+    } else {
+      const label = mode === 'monitor' ? 'Live ค่าตอนนี้' : 'ค่าจบไลฟ์';
+      const dataAttr = mode === 'monitor' ? 'data-live' : 'data-final';
+      metricHTML = `<div class="metric-input"><label>Target</label><input type="number" disabled value="${stream.targets[funnel.id].target}"></div>
+        <div class="metric-input"><label>${label} (${funnel.unit})</label><input type="number" ${dataAttr}="${funnel.id}" value="${value || ''}"></div>
+        <div class="status-pill ${status}">${statusLabel(status)}</div>`;
+    }
+
+    card.innerHTML = `
+      <div class="funnel-head">
+        <div class="funnel-name">
+          <div class="funnel-badge">${funnel.id}</div>
+          <div>
+            <div class="funnel-title">${funnel.title}</div>
+            <div class="funnel-desc">${funnel.desc}</div>
+          </div>
+        </div>
+        <div class="funnel-metrics">${metricHTML}</div>
+      </div>
+      <div class="actions-grid">${actionsHTML}</div>
+    `;
+    container.appendChild(card);
+  });
+}
+
+function renderProducts() {
+  const stream = getStream();
+  const grid = document.getElementById('productGrid');
+  grid.innerHTML = '';
+  PRODUCT_TYPES.forEach(p => {
+    const data = stream.products[p.id] || { skus: '', notes: '', images: [] };
+    const images = data.images || [];
+    const card = document.createElement('div');
+    card.className = 'product-card';
+    card.dataset.type = p.id;
+    const impactHTML = [
+      ...p.primary.map(f => `<span class="impact-tag primary">${f}</span>`),
+      ...p.secondary.map(f => `<span class="impact-tag">${f}</span>`)
+    ].join('');
+    const thumbsHTML = images.map((src, idx) => `
+      <div class="thumb"><img src="${src}" alt=""><button class="rm" data-rm-img="${p.id}" data-idx="${idx}">×</button></div>
+    `).join('');
+    card.innerHTML = `
+      <div class="ptype">${p.label}</div>
+      <div class="pdesc">${p.desc}</div>
+      <div class="impact">${impactHTML}</div>
+      <div class="label">SKUs ที่จะใช้</div>
+      <input type="text" placeholder="เช่น MTR-001, MTR-014" data-product="${p.id}" data-field="skus" value="${data.skus || ''}">
+      <div class="label">โน้ตเฉพาะรอบ</div>
+      <textarea data-product="${p.id}" data-field="notes" placeholder="ราคา / โพสิชั่นในไลฟ์">${data.notes || ''}</textarea>
+      <div class="label">รูปสินค้า (ลากวาง / คลิกเพื่อเลือก)</div>
+      <div class="dropzone" data-dz="${p.id}">📷 ลากรูปมาวางที่นี่ หรือคลิกเลือกไฟล์</div>
+      <input type="file" accept="image/*" multiple style="display:none" data-file-input="${p.id}">
+      ${images.length ? `<div class="thumbs">${thumbsHTML}</div>` : ''}
+    `;
+    grid.appendChild(card);
+  });
+}
+
+function renderMCSequence() {
+  const stream = getStream();
+  const grid = document.getElementById('mcSequenceGrid');
+  if (!grid) return;
+  grid.innerHTML = '';
+  stream.timeline.forEach((cell, idx) => {
+    const productData = stream.products[cell.product] || {};
+    const images = productData.images || [];
+    const role = PRODUCT_TYPES.find(p => p.id === cell.product) || PRODUCT_TYPES[0];
+    const options = PRODUCT_TYPES.map(p =>
+      `<option value="${p.id}" ${p.id === cell.product ? 'selected' : ''}>${p.label}</option>`
+    ).join('');
+    const imagesHTML = images.length
+      ? images.map(src => `<div class="img-cell"><img src="${src}" data-zoom="${src}" alt=""></div>`).join('')
+      : `<div class="empty-img">ยังไม่มีรูป — อัปโหลดในแท็บ Planning</div>`;
+    const isActive = stream.activeSlot === idx;
+    const slot = document.createElement('div');
+    slot.className = 'mc-slot' + (isActive ? ' active' : '');
+    slot.innerHTML = `
+      <div class="mc-slot-head">
+        <input type="text" class="mc-slot-time" data-slot-label="${idx}" value="${cell.label || DEFAULT_TIMELINE_LABELS[idx] || ('ช่วง ' + (idx+1))}" style="background:transparent;border:none;color:var(--muted);font-weight:600;width:140px;padding:0;font-family:inherit;">
+        <button class="mc-slot-active-btn" data-set-active="${idx}">${isActive ? '● กำลังไลฟ์' : 'เริ่มช่วงนี้'}</button>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+        <span class="mc-role-badge" data-type="${cell.product}">${role.label}</span>
+        <select data-slot-product="${idx}">${options}</select>
+        <button data-rm-slot="${idx}" style="background:transparent;border:1px solid var(--border);color:var(--muted);padding:4px 8px;border-radius:5px;font-size:11px;cursor:pointer;font-family:inherit;margin-left:auto;">ลบ</button>
+      </div>
+      <div class="mc-field-label">Objective</div>
+      <textarea class="mc-objective" data-slot-obj="${idx}" placeholder="เป้าหมายของช่วงนี้ เช่น สร้าง traffic / ปั่น CTR / push บัสเก็ต">${cell.objective || ''}</textarea>
+      <div class="mc-field-label">รูปสินค้า</div>
+      <div class="mc-images">${imagesHTML}</div>
+      <div class="mc-field-label">Script ที่ MC พูด</div>
+      <textarea class="mc-script" data-slot-script="${idx}" placeholder="ตัวอย่าง: &quot;เปิดมาก่อนเลยพี่ๆ ลายนี้คือลายลิมิเต็ด 100 ตัวเท่านั้น... กดสลับ camera ดูดีเทลเลยค่ะ จำนวนเหลือไม่กี่ตัวแล้ว&quot;">${cell.script || ''}</textarea>
+      <div class="mc-field-label">Mood &amp; Tone</div>
+      <textarea class="mc-mood" data-slot-mood="${idx}" placeholder="เช่น: กระตือรือร้น เร่ง urgency / สนุก เป็นกันเอง / นุ่ม โน้มน้าวด้วยเหตุผล">${cell.mood || ''}</textarea>
+    `;
+    grid.appendChild(slot);
+  });
+}
+
+// ===== Wheel renderer =====
+function donutSegmentPath(cx, cy, innerR, outerR, startAngle, endAngle) {
+  const sa = (startAngle - 90) * Math.PI / 180;
+  const ea = (endAngle - 90) * Math.PI / 180;
+  const x1 = cx + outerR * Math.cos(sa), y1 = cy + outerR * Math.sin(sa);
+  const x2 = cx + outerR * Math.cos(ea), y2 = cy + outerR * Math.sin(ea);
+  const x3 = cx + innerR * Math.cos(ea), y3 = cy + innerR * Math.sin(ea);
+  const x4 = cx + innerR * Math.cos(sa), y4 = cy + innerR * Math.sin(sa);
+  const large = (endAngle - startAngle) > 180 ? 1 : 0;
+  return `M ${x1.toFixed(2)} ${y1.toFixed(2)} A ${outerR} ${outerR} 0 ${large} 1 ${x2.toFixed(2)} ${y2.toFixed(2)} L ${x3.toFixed(2)} ${y3.toFixed(2)} A ${innerR} ${innerR} 0 ${large} 0 ${x4.toFixed(2)} ${y4.toFixed(2)} Z`;
+}
+
+const ROLE_COLOR = { 'start-up': '#ffffff', 'hero': '#2EFFC4', 'traffic': '#888888', 'killer': '#555555', 'matching': '#44bb88' };
+const ROLE_TEXT_LIGHT = { 'killer': true, 'traffic': false };
+
+function renderMCWheel() {
+  const stream = getStream();
+  const svg = document.getElementById('mcWheelSvg');
+  const center = document.getElementById('mcWheelCenter');
+  if (!svg || !center) return;
+
+  const n = stream.timeline.length;
+  const cx = 400, cy = 400;
+  const outerR = 360, innerR = 220;
+  const gap = 1.2; // degrees between segments
+
+  let segs = '', labels = '', arrows = '';
+  for (let i = 0; i < n; i++) {
+    const cell = stream.timeline[i];
+    const role = PRODUCT_TYPES.find(p => p.id === cell.product) || PRODUCT_TYPES[0];
+    const color = ROLE_COLOR[cell.product] || '#888';
+    const startAngle = (360 / n) * i + gap;
+    const endAngle = (360 / n) * (i + 1) - gap;
+    const midAngle = (startAngle + endAngle) / 2;
+    const isActive = stream.activeSlot === i;
+    const isLight = ROLE_TEXT_LIGHT[cell.product];
+
+    const cls = 'wheel-seg' + (isActive ? ' active' : '') + (stream.activeSlot >= 0 && !isActive ? ' dim' : '');
+    segs += `<path class="${cls}" d="${donutSegmentPath(cx, cy, innerR, outerR, startAngle, endAngle)}" fill="${color}" data-slot-seg="${i}"></path>`;
+
+    // label position: middle radius
+    const labelR = (innerR + outerR) / 2;
+    const lr = (midAngle - 90) * Math.PI / 180;
+    const lx = cx + labelR * Math.cos(lr);
+    const ly = cy + labelR * Math.sin(lr);
+    const labelCls = isLight ? 'light' : '';
+    const roleLabel = role.label.replace(/^[A-Z0-9]+\s/, ''); // strip prefix
+    const rolePrefix = role.label.match(/^[A-Z0-9]+/);
+    labels += `
+      <text x="${lx.toFixed(1)}" y="${(ly - 14).toFixed(1)}" class="wheel-time ${labelCls}">${(cell.label || ('ช่วง ' + (i+1))).substring(0, 14)}</text>
+      <text x="${lx.toFixed(1)}" y="${(ly + 4).toFixed(1)}" class="wheel-label ${labelCls}">${rolePrefix ? rolePrefix[0] : ''}</text>
+      <text x="${lx.toFixed(1)}" y="${(ly + 20).toFixed(1)}" class="wheel-label ${labelCls}" style="font-size:11px">${roleLabel}</text>
+    `;
+
+    // arrow at end of segment pointing to next
+    if (n > 1) {
+      const ar = (endAngle + gap - 90) * Math.PI / 180;
+      const ax = cx + (outerR + 12) * Math.cos(ar);
+      const ay = cy + (outerR + 12) * Math.sin(ar);
+      const rot = endAngle;
+      arrows += `<polygon class="wheel-arrow" points="-6,-4 6,0 -6,4" transform="translate(${ax.toFixed(1)},${ay.toFixed(1)}) rotate(${rot.toFixed(1)})"></polygon>`;
+    }
+  }
+
+  svg.innerHTML = `
+    <defs>
+      <filter id="centerShadow" x="-20%" y="-20%" width="140%" height="140%">
+        <feGaussianBlur stdDeviation="8"/>
+      </filter>
+    </defs>
+    <g>${segs}</g>
+    <g>${labels}</g>
+    <g>${arrows}</g>
+  `;
+
+  const side = document.getElementById('mcWheelSide');
+
+  // Center card — minimal (just slot number + role)
+  if (stream.activeSlot < 0 || !stream.timeline[stream.activeSlot]) {
+    center.classList.remove('has-active');
+    center.innerHTML = `
+      <div class="center-empty">
+        <div style="font-size:32px;margin-bottom:8px;opacity:0.4;">◯</div>
+        <strong style="color:var(--text)">เลือกช่วง</strong><br>
+        <span style="font-size:11px;">คลิก segment<br>ในวงล้อ</span>
+      </div>
+    `;
+    if (side) {
+      side.classList.remove('has-active');
+      side.innerHTML = `
+        <div class="side-empty">
+          <div class="big-icon">◯</div>
+          <strong style="color:var(--text);font-size:18px;">ยังไม่มีช่วงที่กำลังไลฟ์</strong>
+          <span style="font-size:13px;line-height:1.6;">คลิก segment ในวงล้อด้านซ้าย<br>เพื่อดู script + รูป + บรีฟของช่วงนั้น</span>
+        </div>
+      `;
+    }
+  } else {
+    const i = stream.activeSlot;
+    const cell = stream.timeline[i];
+    const role = PRODUCT_TYPES.find(p => p.id === cell.product) || PRODUCT_TYPES[0];
+    const productData = stream.products[cell.product] || {};
+    const images = productData.images || [];
+    const skus = productData.skus || '';
+    const notes = productData.notes || '';
+    const imgsHTML = images.map(src => `<img src="${src}" data-zoom="${src}" alt="">`).join('');
+    const prev = (i - 1 + n) % n;
+    const next = (i + 1) % n;
+
+    center.classList.add('has-active');
+    center.innerHTML = `
+      <div class="center-time">${cell.label || ('ช่วง ' + (i+1))}</div>
+      <div class="center-num">${i + 1}</div>
+      <div class="center-num-label">ของ ${n}</div>
+      <span class="center-role" data-type="${cell.product}">${role.label}</span>
+    `;
+
+    if (side) {
+      side.classList.add('has-active');
+      const moodHTML = cell.mood ? `
+        <div>
+          <div class="side-section-label">🎭 Mood &amp; Tone</div>
+          <div class="side-mood">${cell.mood.replace(/</g,'&lt;')}</div>
+        </div>
+      ` : '';
+      const objHTML = cell.objective ? `
+        <div>
+          <div class="side-section-label">🎯 Objective</div>
+          <div class="side-objective">${cell.objective.replace(/</g,'&lt;')}</div>
+        </div>
+      ` : '';
+      const imgBlockHTML = images.length
+        ? `<div class="side-images">${imgsHTML}</div>`
+        : `<div class="side-images empty">ยังไม่มีรูปสินค้าใน role นี้ — อัปโหลดได้ใน Pre-Live Planning</div>`;
+      const skusHTML = skus ? `<div class="side-product-desc"><strong style="color:var(--text)">SKUs:</strong> ${skus.replace(/</g,'&lt;')}</div>` : '';
+      const notesHTML = notes ? `<div class="side-product-desc">${notes.replace(/</g,'&lt;').replace(/\n/g,'<br>')}</div>` : '';
+      const scriptHTML = cell.script
+        ? `<div class="side-script">${cell.script.replace(/</g,'&lt;')}</div>`
+        : `<div class="side-script empty">ยังไม่มี script — กรอกใน Grid View ของแท็บนี้</div>`;
+
+      side.innerHTML = `
+        <div class="side-head">
+          <div class="side-time">${cell.label || ('ช่วง ' + (i+1))}</div>
+          <span class="side-role-badge" data-type="${cell.product}">${role.label}</span>
+        </div>
+        ${objHTML}
+        <div>
+          <div class="side-section-label">📦 Product (${images.length} รูป)</div>
+          ${imgBlockHTML}
+          ${skusHTML}
+          ${notesHTML}
+          <div class="side-product-desc" style="margin-top:4px;font-style:italic;">${role.desc}</div>
+        </div>
+        <div>
+          <div class="side-section-label">🎙 Script ที่ MC พูด</div>
+          ${scriptHTML}
+        </div>
+        ${moodHTML}
+        <div class="side-nav">
+          <button data-wheel-nav="${prev}">← ช่วงก่อน (${prev + 1})</button>
+          <button class="next" data-wheel-nav="${next}">ช่วงถัดไป (${next + 1}) →</button>
+        </div>
+      `;
+    }
+  }
+}
+
+function renderLogs() {
+  const stream = getStream();
+  const list = document.getElementById('logList');
+  if (!stream.logs.length) {
+    list.innerHTML = '<div class="log-empty">ยังไม่มีบันทึกการปรับ — คลิก "+ บันทึกการปรับ" เมื่อทีมตัดสินใจปรับ action</div>';
+    return;
+  }
+  list.innerHTML = stream.logs.slice().reverse().map(log => `
+    <div class="log-entry">
+      <div><strong>${log.funnel || '·'}</strong> · ${log.text}</div>
+      <div class="time">${new Date(log.t).toLocaleTimeString('th-TH', {hour:'2-digit',minute:'2-digit'})}</div>
+    </div>
+  `).join('');
+}
+
+function renderThresholds() {
+  const stream = getStream();
+  const grid = document.getElementById('thresholdGrid');
+  grid.innerHTML = FUNNELS.map(f => `
+    <div class="threshold-card">
+      <h3>${f.id} — ${f.title}</h3>
+      <div class="threshold-row" style="margin-bottom:8px;color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:0.5px;">
+        <label>Metric</label><span>Target</span><span>Floor</span>
+      </div>
+      <div class="threshold-row">
+        <label>${f.title} (${f.unit})</label>
+        <input type="number" data-th-target="${f.id}" value="${stream.targets[f.id].target}">
+        <input type="number" data-th-floor="${f.id}" value="${stream.targets[f.id].floor}">
+      </div>
+    </div>
+  `).join('');
+}
+
+function renderBenchmark() {
+  const wrap = document.getElementById('benchmarkTable');
+  const streams = Object.values(state.streams).sort((a,b) => b.createdAt - a.createdAt);
+  if (!streams.length) {
+    wrap.innerHTML = '<div class="empty-state">ยังไม่มีข้อมูลไลฟ์ที่จบแล้ว</div>';
+    return;
+  }
+  let rows = streams.map(s => {
+    const cells = FUNNELS.map(f => {
+      const val = s.final[f.id] || s.live[f.id] || 0;
+      const st = statusOf(f.id, val, s);
+      return `<td class="${st === 'idle' ? '' : st}">${val ? val + (f.unit === '%' ? '%' : '') : '—'}</td>`;
+    }).join('');
+    const topActions = Object.entries(s.selectedActions || {})
+      .filter(([k,v]) => v.rating >= 4)
+      .map(([k,v]) => k.split('::')[1]).slice(0, 2).join(', ');
+    return `<tr>
+      <td><strong>${s.name}</strong><div style="font-size:11px;color:var(--muted)">${new Date(s.createdAt).toLocaleDateString('th-TH')}</div></td>
+      ${cells}
+      <td style="font-size:11px;color:var(--muted)">${topActions || '—'}</td>
+    </tr>`;
+  }).join('');
+  wrap.innerHTML = `<table>
+    <thead><tr><th>ไลฟ์</th>${FUNNELS.map(f => `<th>${f.id}</th>`).join('')}<th>Top-rated actions</th></tr></thead>
+    <tbody>${rows}</tbody>
+  </table>`;
+}
+
+function renderStreamSelector() {
+  const sel = document.getElementById('streamSelector');
+  const streams = Object.values(state.streams).sort((a,b) => b.createdAt - a.createdAt);
+  sel.innerHTML = streams.map(s =>
+    `<option value="${s.id}" ${s.id === currentStreamId ? 'selected' : ''}>${s.name}</option>`
+  ).join('');
+}
+
+function renderAll() {
+  // ensure current stream has all required fields before any render
+  try {
+    if (state.streams[currentStreamId]) {
+      normalizeStream(state.streams[currentStreamId]);
+    }
+  } catch(e) { console.error('normalize current err', e); }
+  const safe = (fn, name) => { try { fn(); } catch(e) { console.error('render ' + name + ' err', e); } };
+  safe(renderStreamSelector, 'streamSelector');
+  safe(() => renderFunnelGrid('planFunnelGrid', 'planning'), 'planFunnel');
+  safe(renderProducts, 'products');
+  safe(renderMCSequence, 'mcSequence');
+  safe(renderMCWheel, 'mcWheel');
+  safe(() => renderFunnelGrid('liveFunnelGrid', 'monitor'), 'liveFunnel');
+  safe(renderLogs, 'logs');
+  safe(() => renderFunnelGrid('reviewFunnelGrid', 'review'), 'reviewFunnel');
+  safe(() => { document.getElementById('postLiveNotes').value = getStream().notes || ''; }, 'notes');
+  safe(renderThresholds, 'thresholds');
+  safe(renderBenchmark, 'benchmark');
+}
+
+// ============================ EVENT HANDLERS ============================
+document.querySelectorAll('.tab').forEach(t => {
+  t.addEventListener('click', () => {
+    document.querySelectorAll('.tab').forEach(x => x.classList.remove('active'));
+    document.querySelectorAll('.tab-content').forEach(x => x.classList.remove('active'));
+    t.classList.add('active');
+    document.getElementById('tab-' + t.dataset.tab).classList.add('active');
+    if (t.dataset.tab === 'benchmark') renderBenchmark();
+    if (t.dataset.tab === 'sequence') { renderMCSequence(); renderMCWheel(); }
+  });
+});
+
+// View toggle (grid <-> wheel) in the Sequence tab
+let wheelMode = false;
+function applyWheelMode() {
+  const grid = document.getElementById('mcSequenceGrid');
+  const wheel = document.getElementById('mcWheelWrap');
+  const btn = document.getElementById('mcViewToggle');
+  if (wheelMode) {
+    grid.style.display = 'none';
+    wheel.style.display = 'grid';
+    btn.textContent = '▦ สลับเป็น Grid View';
+  } else {
+    grid.style.display = 'grid';
+    wheel.style.display = 'none';
+    btn.textContent = '◯ สลับเป็น Wheel View';
+  }
+}
+document.getElementById('mcViewToggle').addEventListener('click', () => {
+  wheelMode = !wheelMode;
+  applyWheelMode();
+  if (wheelMode) renderMCWheel();
+});
+applyWheelMode();
+
+// ===== Image upload / drag-and-drop =====
+async function handleFiles(productId, fileList) {
+  const stream = getStream();
+  stream.products[productId] = stream.products[productId] || { skus: '', notes: '', images: [] };
+  stream.products[productId].images = stream.products[productId].images || [];
+  for (const file of fileList) {
+    try {
+      const dataUrl = await fileToCompressedDataURL(file);
+      stream.products[productId].images.push(dataUrl);
+    } catch(e) { console.warn('skip file', file.name, e); }
+  }
+  try { saveState(); }
+  catch(e) {
+    alert('localStorage เต็ม — ลบรูปเก่าหรือใช้ Export JSON เพื่อย้ายข้อมูล');
+    return;
+  }
+  renderProducts();
+  renderMCSequence();
+}
+
+document.body.addEventListener('change', (e) => {
+  if (e.target.dataset.fileInput) {
+    handleFiles(e.target.dataset.fileInput, e.target.files);
+    e.target.value = '';
+  }
+});
+
+document.body.addEventListener('click', (e) => {
+  // dropzone click → trigger file input
+  const dz = e.target.closest('[data-dz]');
+  if (dz) {
+    const fileInput = document.querySelector(`[data-file-input="${dz.dataset.dz}"]`);
+    if (fileInput) fileInput.click();
+    return;
+  }
+  // remove image
+  if (e.target.dataset.rmImg !== undefined) {
+    const stream = getStream();
+    const pid = e.target.dataset.rmImg;
+    const idx = parseInt(e.target.dataset.idx);
+    if (stream.products[pid] && stream.products[pid].images) {
+      stream.products[pid].images.splice(idx, 1);
+      saveState();
+      renderProducts();
+      renderMCSequence();
+    }
+    return;
+  }
+  // set active MC slot
+  if (e.target.dataset.setActive !== undefined) {
+    const stream = getStream();
+    const idx = parseInt(e.target.dataset.setActive);
+    stream.activeSlot = stream.activeSlot === idx ? -1 : idx;
+    saveState();
+    renderMCSequence();
+    renderMCWheel();
+    return;
+  }
+  // remove timeline slot
+  if (e.target.dataset.rmSlot !== undefined) {
+    if (!confirm('ลบช่วงนี้?')) return;
+    const stream = getStream();
+    const idx = parseInt(e.target.dataset.rmSlot);
+    stream.timeline.splice(idx, 1);
+    if (stream.activeSlot === idx) stream.activeSlot = -1;
+    else if (stream.activeSlot > idx) stream.activeSlot--;
+    saveState();
+    renderMCSequence();
+    renderMCWheel();
+    return;
+  }
+  // lightbox
+  if (e.target.dataset.zoom) {
+    document.getElementById('lightboxImg').src = e.target.dataset.zoom;
+    document.getElementById('lightbox').classList.add('show');
+    return;
+  }
+});
+
+document.getElementById('lightbox').addEventListener('click', () => {
+  document.getElementById('lightbox').classList.remove('show');
+});
+
+// drag-and-drop dropzones (delegated)
+document.body.addEventListener('dragover', (e) => {
+  const dz = e.target.closest('[data-dz]');
+  if (dz) { e.preventDefault(); dz.classList.add('drag-over'); }
+});
+document.body.addEventListener('dragleave', (e) => {
+  const dz = e.target.closest('[data-dz]');
+  if (dz) dz.classList.remove('drag-over');
+});
+document.body.addEventListener('drop', (e) => {
+  const dz = e.target.closest('[data-dz]');
+  if (dz) {
+    e.preventDefault();
+    dz.classList.remove('drag-over');
+    if (e.dataTransfer.files && e.dataTransfer.files.length) {
+      handleFiles(dz.dataset.dz, e.dataTransfer.files);
+    }
+  }
+});
+
+// MC tab buttons
+document.getElementById('mcPresentBtn').addEventListener('click', () => {
+  document.body.classList.toggle('mc-present');
+  if (document.body.classList.contains('mc-present')) {
+    // force wheel view in Present Mode
+    wheelMode = true;
+    applyWheelMode();
+    renderMCWheel();
+    if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(()=>{});
+  } else {
+    if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(()=>{});
+  }
+});
+
+// Wheel segment click + center nav
+document.body.addEventListener('click', (e) => {
+  if (e.target.dataset.slotSeg !== undefined) {
+    const stream = getStream();
+    const idx = parseInt(e.target.dataset.slotSeg);
+    stream.activeSlot = stream.activeSlot === idx ? -1 : idx;
+    saveState();
+    renderMCWheel();
+    renderMCSequence();
+    return;
+  }
+  if (e.target.dataset.wheelNav !== undefined) {
+    const stream = getStream();
+    const idx = parseInt(e.target.dataset.wheelNav);
+    stream.activeSlot = idx;
+    saveState();
+    renderMCWheel();
+    renderMCSequence();
+    return;
+  }
+});
+
+// Arrow keys to navigate slots in wheel
+document.addEventListener('keydown', (e) => {
+  if (!document.body.classList.contains('mc-present') && !wheelMode) return;
+  if (document.activeElement && ['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)) return;
+  const stream = getStream();
+  const n = stream.timeline.length;
+  if (!n) return;
+  if (e.key === 'ArrowRight' || e.key === ' ') {
+    stream.activeSlot = stream.activeSlot < 0 ? 0 : (stream.activeSlot + 1) % n;
+    saveState(); renderMCWheel(); e.preventDefault();
+  } else if (e.key === 'ArrowLeft') {
+    stream.activeSlot = stream.activeSlot < 0 ? 0 : (stream.activeSlot - 1 + n) % n;
+    saveState(); renderMCWheel(); e.preventDefault();
+  }
+});
+document.getElementById('mcAddSlotBtn').addEventListener('click', () => {
+  const stream = getStream();
+  stream.timeline.push({ product: 'hero', objective: '', label: 'ช่วงที่ ' + (stream.timeline.length + 1), script: '', mood: '' });
+  saveState();
+  renderMCSequence();
+  renderMCWheel();
+});
+document.getElementById('mcResetActiveBtn').addEventListener('click', () => {
+  const stream = getStream();
+  stream.activeSlot = -1;
+  saveState();
+  renderMCSequence();
+  renderMCWheel();
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && document.body.classList.contains('mc-present')) {
+    document.body.classList.remove('mc-present');
+  }
+});
+
+document.body.addEventListener('click', (e) => {
+  // star rating in review mode
+  if (e.target.classList.contains('star')) {
+    const stream = getStream();
+    const key = e.target.dataset.key;
+    const r = parseInt(e.target.dataset.rate);
+    stream.selectedActions[key] = stream.selectedActions[key] || {};
+    stream.selectedActions[key].rating = (stream.selectedActions[key].rating === r) ? 0 : r;
+    saveState();
+    renderFunnelGrid('reviewFunnelGrid', 'review');
+    return;
+  }
+
+  // toggle action selection only when clicking the head-row (not the brief textarea)
+  const headRow = e.target.closest('[data-toggle="1"]');
+  if (!headRow) return;
+  const card = headRow.closest('.action-card');
+  if (!card) return;
+
+  const key = card.dataset.actionKey;
+  const mode = card.dataset.mode;
+  const stream = getStream();
+  stream.selectedActions[key] = stream.selectedActions[key] || {};
+  if (mode === 'planning') {
+    stream.selectedActions[key].plan = !stream.selectedActions[key].plan;
+  } else if (mode === 'monitor') {
+    stream.selectedActions[key].adjusted = !stream.selectedActions[key].adjusted;
+    if (stream.selectedActions[key].adjusted) {
+      stream.logs.push({ t: Date.now(), funnel: key.split('::')[0], text: 'ปรับ action: ' + key.split('::')[1] + (stream.selectedActions[key].brief ? ' — ' + stream.selectedActions[key].brief : '') });
+      renderLogs();
+    }
+  } else if (mode === 'review') {
+    stream.selectedActions[key].plan = !stream.selectedActions[key].plan;
+  }
+  saveState();
+  renderFunnelGrid(mode === 'planning' ? 'planFunnelGrid' : (mode === 'monitor' ? 'liveFunnelGrid' : 'reviewFunnelGrid'), mode);
+});
+
+document.body.addEventListener('input', (e) => {
+  const stream = getStream();
+  const t = e.target;
+
+  if (t.dataset.target) {
+    stream.targets[t.dataset.target].target = parseFloat(t.value) || 0;
+  } else if (t.dataset.floor) {
+    stream.targets[t.dataset.floor].floor = parseFloat(t.value) || 0;
+  } else if (t.dataset.thTarget) {
+    stream.targets[t.dataset.thTarget].target = parseFloat(t.value) || 0;
+  } else if (t.dataset.thFloor) {
+    stream.targets[t.dataset.thFloor].floor = parseFloat(t.value) || 0;
+  } else if (t.dataset.live) {
+    stream.live[t.dataset.live] = parseFloat(t.value) || 0;
+    renderFunnelGrid('liveFunnelGrid', 'monitor');
+  } else if (t.dataset.final) {
+    stream.final[t.dataset.final] = parseFloat(t.value) || 0;
+    renderFunnelGrid('reviewFunnelGrid', 'review');
+  } else if (t.dataset.briefKey) {
+    const key = t.dataset.briefKey;
+    stream.selectedActions[key] = stream.selectedActions[key] || {};
+    stream.selectedActions[key].brief = t.value;
+    // do NOT re-render — would lose focus while typing
+  } else if (t.dataset.product) {
+    stream.products[t.dataset.product] = stream.products[t.dataset.product] || {};
+    stream.products[t.dataset.product][t.dataset.field] = t.value;
+  } else if (t.dataset.slotProduct !== undefined) {
+    const i = parseInt(t.dataset.slotProduct);
+    stream.timeline[i] = stream.timeline[i] || {};
+    stream.timeline[i].product = t.value;
+    saveState();
+    renderMCSequence();
+    renderMCWheel();
+    return;
+  } else if (t.dataset.slotObj !== undefined) {
+    const i = parseInt(t.dataset.slotObj);
+    stream.timeline[i] = stream.timeline[i] || {};
+    stream.timeline[i].objective = t.value;
+  } else if (t.dataset.slotScript !== undefined) {
+    const i = parseInt(t.dataset.slotScript);
+    stream.timeline[i] = stream.timeline[i] || {};
+    stream.timeline[i].script = t.value;
+  } else if (t.dataset.slotMood !== undefined) {
+    const i = parseInt(t.dataset.slotMood);
+    stream.timeline[i] = stream.timeline[i] || {};
+    stream.timeline[i].mood = t.value;
+  } else if (t.dataset.slotLabel !== undefined) {
+    const i = parseInt(t.dataset.slotLabel);
+    stream.timeline[i] = stream.timeline[i] || {};
+    stream.timeline[i].label = t.value;
+  } else if (t.id === 'postLiveNotes') {
+    stream.notes = t.value;
+  }
+  saveState();
+});
+
+document.getElementById('streamSelector').addEventListener('change', (e) => {
+  currentStreamId = e.target.value;
+  state.activeStream = currentStreamId;
+  saveState();
+  renderAll();
+});
+
+document.getElementById('newStreamBtn').addEventListener('click', () => {
+  const name = prompt('ชื่อไลฟ์ใหม่:', 'Live ' + new Date().toISOString().slice(0,10));
+  if (!name) return;
+  currentStreamId = createStream(name);
+  saveState();
+  renderAll();
+});
+
+document.getElementById('renameStreamBtn').addEventListener('click', () => {
+  const stream = getStream();
+  const name = prompt('เปลี่ยนชื่อไลฟ์:', stream.name);
+  if (!name) return;
+  stream.name = name;
+  saveState();
+  renderStreamSelector();
+});
+
+document.getElementById('deleteStreamBtn').addEventListener('click', () => {
+  if (!confirm('ลบไลฟ์นี้?')) return;
+  delete state.streams[currentStreamId];
+  const remaining = Object.keys(state.streams);
+  currentStreamId = remaining.length ? remaining[0] : createStream();
+  state.activeStream = currentStreamId;
+  saveState();
+  renderAll();
+});
+
+document.getElementById('exportBtn').addEventListener('click', () => {
+  const stream = getStream();
+  const blob = new Blob([JSON.stringify(stream, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = stream.name.replace(/\s+/g, '_') + '.json';
+  a.click();
+  URL.revokeObjectURL(url);
+});
+
+document.getElementById('addLogBtn').addEventListener('click', () => {
+  const text = prompt('บันทึกการปรับ (เช่น "ปรับ host verbal tactic ให้กระตุ้นมากขึ้น"):');
+  if (!text) return;
+  const stream = getStream();
+  stream.logs.push({ t: Date.now(), funnel: '', text });
+  saveState();
+  renderLogs();
+});
+
+// ============================ SHARE LINK ============================
+function utf8ToBase64(str) {
+  return btoa(unescape(encodeURIComponent(str)));
+}
+function base64ToUtf8(b64) {
+  return decodeURIComponent(escape(atob(b64)));
+}
+
+function buildShareLink(includeImages) {
+  const stream = JSON.parse(JSON.stringify(getStream()));
+  if (!includeImages) {
+    for (const pid in stream.products) {
+      if (stream.products[pid] && stream.products[pid].images) {
+        stream.products[pid].imageCount = stream.products[pid].images.length;
+        stream.products[pid].images = [];
+      }
+    }
+  }
+  const json = JSON.stringify(stream);
+  const b64 = utf8ToBase64(json).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  return location.href.split('#')[0] + '#s=' + b64;
+}
+
+function showShare(includeImages) {
+  document.querySelectorAll('.share-opt').forEach(b => {
+    b.style.background = b.dataset.opt === (includeImages ? 'full' : 'light') ? 'var(--accent)' : 'var(--panel-2)';
+    b.style.color = b.dataset.opt === (includeImages ? 'full' : 'light') ? '#000' : 'var(--text)';
+    b.style.fontWeight = b.dataset.opt === (includeImages ? 'full' : 'light') ? '600' : 'normal';
+    b.style.border = b.dataset.opt === (includeImages ? 'full' : 'light') ? 'none' : '1px solid var(--border)';
+  });
+  const url = buildShareLink(includeImages);
+  document.getElementById('shareUrl').value = url;
+  const sizeKB = (url.length / 1024).toFixed(1);
+  const info = document.getElementById('shareSizeInfo');
+  if (url.length > 32000) {
+    info.textContent = `⚠ ลิงก์ยาว ${sizeKB} KB — เบราว์เซอร์บางตัวอาจตัด ลองสลับเป็น "ไม่มีรูป"`;
+    info.style.color = 'var(--bad)';
+  } else if (url.length > 8000) {
+    info.textContent = `ลิงก์ขนาด ${sizeKB} KB — ใช้ได้ปกติ`;
+    info.style.color = 'var(--warn)';
+  } else {
+    info.textContent = `ลิงก์ขนาด ${sizeKB} KB ✓`;
+    info.style.color = 'var(--good)';
+  }
+}
+
+document.getElementById('shareBtn').addEventListener('click', () => {
+  document.getElementById('shareModal').classList.add('show');
+  showShare(false);
+});
+document.getElementById('closeShareBtn').addEventListener('click', () => {
+  document.getElementById('shareModal').classList.remove('show');
+});
+document.querySelectorAll('.share-opt').forEach(b => {
+  b.addEventListener('click', () => showShare(b.dataset.opt === 'full'));
+});
+document.getElementById('copyShareBtn').addEventListener('click', () => {
+  const ta = document.getElementById('shareUrl');
+  ta.select();
+  try {
+    navigator.clipboard.writeText(ta.value).then(() => {
+      document.getElementById('copyShareBtn').textContent = '✓ คัดลอกแล้ว';
+      setTimeout(() => { document.getElementById('copyShareBtn').textContent = '📋 คัดลอก'; }, 1500);
+    });
+  } catch(e) {
+    document.execCommand('copy');
+  }
+});
+
+// Decode shared data from URL hash on load
+function loadFromHash() {
+  const hash = location.hash;
+  if (!hash || !hash.startsWith('#s=')) return;
+  try {
+    let b64 = hash.slice(3).replace(/-/g, '+').replace(/_/g, '/');
+    while (b64.length % 4) b64 += '=';
+    const json = base64ToUtf8(b64);
+    const shared = normalizeStream(JSON.parse(json));
+    if (!shared) throw new Error('invalid snapshot');
+    // dedupe: if a stream with same name+date already exists, just switch
+    const existingId = Object.keys(state.streams).find(id => state.streams[id]._sharedFrom === shared.id);
+    if (existingId) {
+      currentStreamId = existingId;
+    } else {
+      const newId = 'shared_' + Date.now();
+      shared._sharedFrom = shared.id;
+      shared.id = newId;
+      if (!shared.name.startsWith('[Shared]')) shared.name = '[Shared] ' + shared.name;
+      state.streams[newId] = shared;
+      currentStreamId = newId;
+    }
+    state.activeStream = currentStreamId;
+    saveState();
+    history.replaceState(null, '', location.pathname + location.search);
+    setTimeout(() => alert('นำเข้าไลฟ์ที่แชร์มาเรียบร้อย: "' + state.streams[currentStreamId].name + '"\n\nข้อมูลถูกบันทึกในเครื่องแล้ว ปลอดภัยจะแก้ไขต่อหรือเริ่มไลฟ์ได้เลย'), 200);
+  } catch(e) {
+    console.warn('Bad share hash:', e);
+    alert('ลิงก์ที่แชร์มาเสียหายหรืออ่านไม่ได้');
+  }
+}
+
+// ============================ FIREBASE LIVE SYNC ============================
+const FB_CONFIG_KEY = 'firebaseDbUrl_v1';
+let fbApp = null;
+let fbDb = null;
+let fbRef = null;
+let fbListening = false;
+let suppressNextPush = false;
+let pushTimer = null;
+
+function setSyncStatus(status, label) {
+  const el = document.getElementById('syncStatus');
+  el.classList.remove('live','connecting','error');
+  if (status) el.classList.add(status);
+  document.getElementById('syncStatusLabel').textContent = label || 'Offline';
+}
+
+function initFirebase(url) {
+  if (!url) return false;
+  try {
+    if (fbApp) { try { fbApp.delete(); } catch(e){} fbApp = null; }
+    fbApp = firebase.initializeApp({ databaseURL: url }, 'app_' + Date.now());
+    fbDb = fbApp.database();
+    return true;
+  } catch(e) {
+    console.error(e);
+    setSyncStatus('error', 'Setup error');
+    return false;
+  }
+}
+
+function getFbUrl() {
+  return localStorage.getItem(FB_CONFIG_KEY) || '';
+}
+function saveFbUrl(url) {
+  if (url) localStorage.setItem(FB_CONFIG_KEY, url);
+  else localStorage.removeItem(FB_CONFIG_KEY);
+}
+
+async function testFirebase(url) {
+  if (!initFirebase(url)) return false;
+  try {
+    await fbDb.ref('.info/connected').once('value');
+    return true;
+  } catch(e) { console.error(e); return false; }
+}
+
+function ensureRoomId() {
+  const stream = getStream();
+  if (!stream._roomId) {
+    stream._roomId = 'rm_' + Math.random().toString(36).slice(2, 10);
+    saveState();
+  }
+  return stream._roomId;
+}
+
+function attachListener() {
+  if (!fbDb) return;
+  const roomId = ensureRoomId();
+  if (fbRef) { try { fbRef.off(); } catch(e){} }
+  fbRef = fbDb.ref('streams/' + roomId);
+  setSyncStatus('connecting', 'กำลังเชื่อม...');
+
+  fbRef.on('value', snapshot => {
+    const remote = snapshot.val();
+    setSyncStatus('live', 'Live • ' + roomId);
+    if (!remote) {
+      // No remote data yet — push current
+      pushNow();
+      return;
+    }
+    const local = getStream();
+    if ((remote._lastUpdate || 0) > (local._lastUpdate || 0)) {
+      // Remote is newer — normalize then merge into local
+      suppressNextPush = true;
+      normalizeStream(remote);
+      // preserve some local-only fields
+      remote.id = local.id;
+      remote._roomId = local._roomId;
+      state.streams[currentStreamId] = remote;
+      saveState();
+      // re-render but try to preserve focus
+      const focusEl = document.activeElement;
+      const focusInfo = focusEl ? {
+        tag: focusEl.tagName,
+        key: focusEl.dataset.briefKey || focusEl.dataset.slotScript || focusEl.dataset.slotMood || focusEl.dataset.slotObj || focusEl.dataset.slotLabel || focusEl.id,
+        selStart: focusEl.selectionStart,
+        selEnd: focusEl.selectionEnd
+      } : null;
+      renderAll();
+      if (focusInfo && focusInfo.key) {
+        // try restore focus
+        const sel = `[data-brief-key="${focusInfo.key}"], [data-slot-script="${focusInfo.key}"], [data-slot-mood="${focusInfo.key}"], [data-slot-obj="${focusInfo.key}"], [data-slot-label="${focusInfo.key}"], #${focusInfo.key}`;
+        const re = document.querySelector(sel);
+        if (re) {
+          re.focus();
+          try { re.setSelectionRange(focusInfo.selStart, focusInfo.selEnd); } catch(e){}
+        }
+      }
+    }
+  }, err => {
+    console.error('FB listen err', err);
+    setSyncStatus('error', 'Connect error');
+  });
+
+  fbListening = true;
+}
+
+function detachListener() {
+  if (fbRef) { try { fbRef.off(); } catch(e){} fbRef = null; }
+  fbListening = false;
+  setSyncStatus(null, 'Offline');
+}
+
+function pushNow() {
+  if (!fbRef) return;
+  if (suppressNextPush) { suppressNextPush = false; return; }
+  const stream = getStream();
+  stream._lastUpdate = Date.now();
+  fbRef.set(stream).catch(e => console.error('FB push err', e));
+}
+
+function pushDebounced() {
+  if (!fbRef) return;
+  clearTimeout(pushTimer);
+  pushTimer = setTimeout(pushNow, 400);
+}
+
+// Wrap saveState so every save triggers a push (when sync active)
+const _origSaveState = saveState;
+saveState = function() {
+  _origSaveState.apply(this, arguments);
+  if (fbListening && !suppressNextPush) pushDebounced();
+};
+
+// Buttons
+document.getElementById('syncSetupBtn').addEventListener('click', () => {
+  document.getElementById('fbUrlInput').value = getFbUrl();
+  document.getElementById('fbTestResult').textContent = '';
+  document.getElementById('syncSetupModal').classList.add('show');
+});
+document.getElementById('closeSyncSetupBtn').addEventListener('click', () => {
+  document.getElementById('syncSetupModal').classList.remove('show');
+});
+document.getElementById('fbSaveBtn').addEventListener('click', async () => {
+  const url = document.getElementById('fbUrlInput').value.trim().replace(/\/$/, '');
+  const result = document.getElementById('fbTestResult');
+  if (!url.match(/^https:\/\/.*firebasedatabase\.app/)) {
+    result.textContent = '⚠ URL ต้องขึ้นต้นด้วย https:// และลงท้าย firebasedatabase.app';
+    result.style.color = 'var(--bad)';
+    return;
+  }
+  result.textContent = 'กำลังทดสอบ...';
+  result.style.color = 'var(--warn)';
+  const ok = await testFirebase(url);
+  if (ok) {
+    saveFbUrl(url);
+    result.textContent = '✓ เชื่อมต่อสำเร็จ — กด "Live Sync" เพื่อเปิดใช้';
+    result.style.color = 'var(--good)';
+  } else {
+    result.textContent = '✕ เชื่อมต่อไม่ได้ — ตรวจสอบ URL และ rules ของ Database';
+    result.style.color = 'var(--bad)';
+  }
+});
+document.getElementById('fbClearBtn').addEventListener('click', () => {
+  saveFbUrl(null);
+  detachListener();
+  document.getElementById('fbUrlInput').value = '';
+  document.getElementById('fbTestResult').textContent = 'ลบเรียบร้อย';
+});
+
+document.getElementById('syncToggleBtn').addEventListener('click', () => {
+  if (fbListening) {
+    detachListener();
+    document.getElementById('syncToggleBtn').textContent = '🟢 Live Sync';
+    return;
+  }
+  const url = getFbUrl();
+  if (!url) {
+    alert('ยังไม่ได้ตั้งค่า Firebase — กด ⚙ Sync Setup ก่อน');
+    document.getElementById('syncSetupModal').classList.add('show');
+    return;
+  }
+  if (!fbDb) initFirebase(url);
+  attachListener();
+  document.getElementById('syncToggleBtn').textContent = '🔴 Stop Sync';
+});
+
+// Auto-connect from share link
+function autoConnectFromHash(hashParams) {
+  const url = hashParams.db || getFbUrl();
+  const roomId = hashParams.room;
+  if (!url || !roomId) return false;
+  saveFbUrl(url);
+  if (!initFirebase(url)) return false;
+
+  // Find or create local stream with this roomId
+  let foundId = Object.keys(state.streams).find(id => state.streams[id]._roomId === roomId);
+  if (!foundId) {
+    foundId = createStream('Shared ' + roomId.slice(3, 10));
+    state.streams[foundId]._roomId = roomId;
+  }
+  currentStreamId = foundId;
+  state.activeStream = foundId;
+  saveState();
+  attachListener();
+  document.getElementById('syncToggleBtn').textContent = '🔴 Stop Sync';
+  return true;
+}
+
+// Parse hash params (support ?-style after #)
+function parseHashParams() {
+  const hash = location.hash.slice(1);
+  const params = {};
+  hash.split('&').forEach(p => {
+    const [k, v] = p.split('=');
+    if (k) params[k] = decodeURIComponent(v || '');
+  });
+  return params;
+}
+
+// Update share modal to swap to LIVE SYNC link when sync is active (cleaner UX — one link only)
+const _origShowShare = showShare;
+showShare = function(includeImages) {
+  _origShowShare(includeImages);
+  if (fbListening) {
+    const stream = getStream();
+    const roomId = stream._roomId;
+    const url = getFbUrl();
+    const ta = document.getElementById('shareUrl');
+    const live = location.href.split('#')[0] + '#live=1&db=' + encodeURIComponent(url) + '&room=' + encodeURIComponent(roomId);
+    // Replace entirely with live sync URL — much shorter and works for real-time collab
+    ta.value = live;
+    const info = document.getElementById('shareSizeInfo');
+    info.textContent = '🟢 Live Sync link — ทุกคนที่เปิดจะเห็นการแก้สดๆ พร้อมกัน';
+    info.style.color = 'var(--good)';
+    // hide image/snapshot option buttons since they don't apply
+    document.querySelectorAll('.share-opt').forEach(b => b.style.display = 'none');
+  } else {
+    document.querySelectorAll('.share-opt').forEach(b => b.style.display = '');
+  }
+};
+
+// Recovery buttons
+document.getElementById('repairBtn').addEventListener('click', () => {
+  const stream = getStream();
+  if (!stream) return;
+  normalizeStream(stream);
+  saveState();
+  renderAll();
+  alert('ซ่อมข้อมูลเรียบร้อย — UI ถูก re-render แล้ว');
+});
+document.getElementById('resetCurrentBtn').addEventListener('click', () => {
+  if (!confirm('รีเซ็ตไลฟ์นี้ ข้อมูลทั้งหมดจะหาย?')) return;
+  delete state.streams[currentStreamId];
+  const remaining = Object.keys(state.streams);
+  currentStreamId = remaining.length ? remaining[0] : createStream();
+  state.activeStream = currentStreamId;
+  saveState();
+  renderAll();
+});
+document.getElementById('resetAllBtn').addEventListener('click', () => {
+  if (!confirm('ล้างทุกไลฟ์ทั้งหมด? ลบ Firebase setting ด้วยมั้ย?')) return;
+  const alsoFb = confirm('ลบ Firebase URL ที่ตั้งไว้ด้วยมั้ย? (ตอบ OK = ลบ, Cancel = เก็บไว้)');
+  state = { streams: {}, activeStream: null };
+  currentStreamId = createStream();
+  saveState();
+  if (alsoFb) saveFbUrl(null);
+  detachListener();
+  document.getElementById('syncToggleBtn').textContent = '🟢 Live Sync';
+  renderAll();
+});
+
+// Auto-connect: check on load if URL has live sync params
+const hashParams = parseHashParams();
+if (hashParams.live === '1' && hashParams.db && hashParams.room) {
+  autoConnectFromHash(hashParams);
+  history.replaceState(null, '', location.pathname + location.search);
+}
+
+loadFromHash();
+renderAll();
+
+// Auto-reconnect Live Sync if this stream was syncing before AND firebase is configured
+(function autoReconnect() {
+  if (fbListening) return;
+  const url = getFbUrl();
+  const stream = getStream();
+  if (!url || !stream || !stream._roomId) return;
+  setTimeout(() => {
+    if (initFirebase(url)) {
+      attachListener();
+      document.getElementById('syncToggleBtn').textContent = '🔴 Stop Sync';
+    }
+  }, 400);
+})();
+</script>
+</body>
+</html>
